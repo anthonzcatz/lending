@@ -1,0 +1,105 @@
+<?php
+
+namespace App\Models;
+
+use App\Models\Concerns\BelongsToOrganization;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class Loan extends Model
+{
+    use BelongsToOrganization;
+
+    protected $fillable = [
+        'organization_id', 'branch_id', 'borrower_id', 'loan_product_id',
+        'loan_no', 'principal', 'interest_rate', 'interest_type',
+        'interest_amount', 'total_payable', 'outstanding_principal',
+        'outstanding_interest', 'outstanding_penalty', 'term_months',
+        'status', 'disbursed_at', 'maturity_date', 'approved_by', 'notes',
+    ];
+
+    protected $appends = ['borrower_name', 'product_name', 'next_due_date', 'next_due_amount', 'branch_name'];
+
+    protected function casts(): array
+    {
+        return [
+            'disbursed_at' => 'date',
+            'maturity_date' => 'date',
+        ];
+    }
+
+    public function borrower(): BelongsTo
+    {
+        return $this->belongsTo(Borrower::class);
+    }
+
+    public function product(): BelongsTo
+    {
+        return $this->belongsTo(LoanProduct::class, 'loan_product_id');
+    }
+
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class);
+    }
+
+    public function schedules(): HasMany
+    {
+        return $this->hasMany(LoanSchedule::class);
+    }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class);
+    }
+
+    public function getBorrowerNameAttribute(): string
+    {
+        $b = $this->borrower;
+        return $b ? trim("{$b->first_name} {$b->last_name}") : '';
+    }
+
+    public function getProductNameAttribute(): string
+    {
+        return $this->product?->name ?? '';
+    }
+
+    public function getBranchNameAttribute(): ?string
+    {
+        return $this->branch?->name;
+    }
+
+    public function getNextDueDateAttribute(): ?string
+    {
+        $next = $this->nextDueSchedule();
+        return $next ? (string) $next->due_date : null;
+    }
+
+    public function getNextDueAmountAttribute(): float
+    {
+        $next = $this->nextDueSchedule();
+        return $next ? round((float) $next->amount_due - (float) $next->amount_paid, 2) : 0.0;
+    }
+
+    private ?LoanSchedule $nextDueSchedule = null;
+
+    private bool $nextDueLoaded = false;
+
+    private function nextDueSchedule(): ?LoanSchedule
+    {
+        if (! $this->nextDueLoaded) {
+            $this->nextDueLoaded = true;
+            $this->nextDueSchedule = $this->relationLoaded('schedules')
+                ? $this->schedules
+                    ->filter(fn ($s) => (float) $s->amount_paid < (float) $s->amount_due)
+                    ->sortBy('due_date')
+                    ->first()
+                : $this->schedules()
+                    ->whereColumn('amount_paid', '<', 'amount_due')
+                    ->orderBy('due_date')
+                    ->first();
+        }
+        return $this->nextDueSchedule;
+    }
+}

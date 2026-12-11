@@ -1,0 +1,84 @@
+class Payment {
+  const Payment({
+    required this.id,
+    required this.receiptNo,
+    required this.loanId,
+    this.loanNo = '',
+    this.borrowerName = '',
+    required this.amount,
+    this.principalPaid = 0,
+    this.interestPaid = 0,
+    this.penaltyPaid = 0,
+    this.method = 'cash',
+    this.status = 'posted',
+    this.collectedBy = '',
+    this.paidAt,
+    this.notes,
+  });
+
+  factory Payment.fromJson(Map<String, dynamic> json) => Payment(
+        id: (json['id'] as num).toInt(),
+        receiptNo: json['receipt_no'] as String? ?? '',
+        loanId: (json['loan_id'] as num).toInt(),
+        loanNo: json['loan_no'] as String? ?? '',
+        borrowerName: json['borrower_name'] as String? ?? '',
+        amount: (json['amount'] as num?)?.toDouble() ?? 0,
+        principalPaid: (json['principal_paid'] as num?)?.toDouble() ?? 0,
+        interestPaid: (json['interest_paid'] as num?)?.toDouble() ?? 0,
+        penaltyPaid: (json['penalty_paid'] as num?)?.toDouble() ?? 0,
+        method: json['method'] as String? ?? 'cash',
+        status: json['status'] as String? ?? 'posted',
+        collectedBy: json['collected_by'] as String? ?? '',
+        paidAt:
+            DateTime.tryParse(json['paid_at'] as String? ?? '')?.toLocal(),
+        notes: json['notes'] as String?,
+      );
+
+  final int id;
+  final String receiptNo;
+  final int loanId;
+  final String loanNo;
+  final String borrowerName;
+  final double amount;
+  final double principalPaid;
+  final double interestPaid;
+  final double penaltyPaid;
+  final String method;
+  final String status;
+  final String collectedBy;
+  final DateTime? paidAt;
+  final String? notes;
+
+  bool get isReversed => status == 'reversed';
+}
+
+/// Server-computed allocation preview before a payment is posted
+/// (spec: preview → allocate → confirm → receipt).
+class PaymentAllocationPreview {
+  const PaymentAllocationPreview({
+    required this.amount,
+    required this.penalty,
+    required this.interest,
+    required this.principal,
+    required this.excess,
+    required this.remainingBalance,
+  });
+
+  factory PaymentAllocationPreview.fromJson(Map<String, dynamic> json) =>
+      PaymentAllocationPreview(
+        amount: (json['amount'] as num?)?.toDouble() ?? 0,
+        penalty: (json['penalty'] as num?)?.toDouble() ?? 0,
+        interest: (json['interest'] as num?)?.toDouble() ?? 0,
+        principal: (json['principal'] as num?)?.toDouble() ?? 0,
+        excess: (json['excess'] as num?)?.toDouble() ?? 0,
+        remainingBalance:
+            (json['remaining_balance'] as num?)?.toDouble() ?? 0,
+      );
+
+  final double amount;
+  final double penalty;
+  final double interest;
+  final double principal;
+  final double excess;
+  final double remainingBalance;
+}

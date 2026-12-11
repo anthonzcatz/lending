@@ -1,0 +1,168 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Expense;
+use App\Models\Investor;
+use App\Models\Loan;
+use App\Models\Payment;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Report data endpoints (§D4): summary totals + paginated detail
+ * rows generated from authoritative financial records.
+ * Export to PDF/Excel is prepared server-side — the data shape here
+ * is identical for on-screen and exported output.
+ */
+class ReportController extends Controller
+{
+    public function run(Request $request, string $type)
+    {
+        $from = $request->date('from') ?? now()->subDays(30);
+        $to = $request->date('to') ?? now();
+        $branchId = $request->integer('branch_id');
+
+        return match ($type) {
+            'loans' => $this->loansReport($from, $to, $branchId),
+            'collections' => $this->collectionsReport($from, $to, $branchId),
+            'investors' => $this->investorsReport($from, $to),
+            'financial' => $this->financialReport($from, $to, $branchId),
+            'profitability' => $this->profitabilityReport($from, $to),
+            default => abort(404, 'Unknown report type.'),
+        };
+    }
+
+    private function loansReport($from, $to, ?int $branchId)
+    {
+        $rows = Loan::with('borrower')
+            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
+            ->whereBetween('created_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])
+            ->latest()
+            ->paginate(20)
+            ->through(fn (Loan $l) => [
+                'loan_no' => $l->loan_no,
+                'borrower' => $l->borrower_name,
+                'product' => $l->product_name,
+                'principal' => (float) $l->principal,
+                'interest' => (float) $l->interest_amount,
+                'total_payable' => (float) $l->total_payable,
+                'outstanding' => (float) ($l->outstanding_principal + $l->outstanding_interest + $l->outstanding_penalty),
+                'status' => $l->status,
+            ]);
+
+        $summary = [
+            'Total disbursed' => (float) Loan::whereBetween('created_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])->sum('principal'),
+            'Active loans' => Loan::where('status', 'active')->count(),
+            'Total outstanding' => (float) Loan::whereIn('status', ['active', 'overdue'])->selectRaw('COALESCE(SUM(outstanding_principal + outstanding_interest + outstanding_penalty),0) as t')->value('t'),
+        ];
+
+        return ['data' => ['summary' => $summary, 'rows' => $rows]];
+    }
+
+    private function collectionsReport($from, $to, ?int $branchId)
+    {
+        $rows = Payment::with(['borrower', 'loan'])
+            ->where('status', 'posted')
+            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
+            ->whereBetween('paid_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])
+            ->latest('paid_at')
+            ->paginate(20)
+            ->through(fn (Payment $p) => [
+                'receipt_no' => $p->receipt_no,
+                'date' => $p->paid_at?->toDateString(),
+                'borrower' => $p->borrower_name,
+                'loan_no' => $p->loan_no,
+                'method' => $p->method,
+                'amount' => (float) $p->amount,
+                'principal' => (float) $p->principal_paid,
+                'interest' => (float) $p->interest_paid,
+                'penalty' => (float) $p->penalty_paid,
+            ]);
+
+        $summary = [
+            'Total collected' => (float) Payment::where('status', 'posted')->whereBetween('paid_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])->sum('amount'),
+            'Payments count' => Payment::where('status', 'posted')->whereBetween('paid_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])->count(),
+            'Interest collected' => (float) Payment::where('status', 'posted')->whereBetween('paid_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])->sum('interest_paid'),
+            'Penalties collected' => (float) Payment::where('status', 'posted')->whereBetween('paid_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])->sum('penalty_paid'),
+        ];
+
+        return ['data' => ['summary' => $summary, 'rows' => $rows]];
+    }
+
+    private function investorsReport($from, $to)
+    {
+        $rows = Investor::where('status', 'active')->orderBy('name')
+            ->paginate(20)
+            ->through(fn (Investor $i) => [
+                'name' => $i->name,
+                'total_capital' => (float) $i->total_capital,
+                'share_percent' => (float) $i->share_percent,
+                'profit_earned' => (float) $i->profit_earned,
+            ]);
+
+        $summary = [
+            'Total capital' => (float) Investor::where('status', 'active')->sum('total_capital'),
+            'Active investors' => Investor::where('status', 'active')->count(),
+            'Profit distributed' => (float) DB::table('profit_distributions')->sum('amount'),
+        ];
+
+        return ['data' => ['summary' => $summary, 'rows' => $rows]];
+    }
+
+    private function financialReport($from, $to, ?int $branchId)
+    {
+        $income = (float) Payment::where('status', 'posted')
+            ->whereBetween('paid_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])
+            ->selectRaw('COALESCE(SUM(interest_paid + penalty_paid),0) as v')->value('v');
+        $expenses = Expense::where('status', 'posted')
+            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
+            ->whereBetween('date', [$from, $to])
+            ->selectRaw('category, SUM(amount) as total')
+            ->groupBy('category')->pluck('total', 'category');
+
+        $rows = new \Illuminate\Pagination\LengthAwarePaginator(
+            $expenses->map(fn ($v, $k) => [
+                'category' => $k, 'amount' => (float) $v,
+            ])->values(),
+            $expenses->count(),
+            20,
+            1,
+        );
+
+        $summary = [
+            'Income (interest+penalty)' => $income,
+            'Total expenses' => (float) $expenses->sum(),
+            'Net profit' => $income - (float) $expenses->sum(),
+        ];
+
+        return ['data' => ['summary' => $summary, 'rows' => $rows]];
+    }
+
+    private function profitabilityReport($from, $to)
+    {
+        $perProduct = Loan::leftJoin('loan_products', 'loan_products.id', '=', 'loans.loan_product_id')
+            ->whereBetween('loans.created_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])
+            ->selectRaw("COALESCE(loan_products.name,'Unassigned') as product")
+            ->selectRaw('COUNT(*) as loans_count')
+            ->selectRaw('SUM(loans.principal) as disbursed')
+            ->selectRaw('SUM(loans.interest_amount) as expected_interest')
+            ->groupBy('product')
+            ->paginate(20)
+            ->through(fn ($r) => [
+                'product' => $r->product,
+                'loans_count' => (int) $r->loans_count,
+                'disbursed' => (float) $r->disbursed,
+                'expected_interest' => (float) $r->expected_interest,
+            ]);
+
+        $summary = [
+            'Total disbursed' => (float) Loan::sum('principal'),
+            'Total expected interest' => (float) Loan::sum('interest_amount'),
+            'Portfolio size' => Loan::count(),
+        ];
+
+        return ['data' => ['summary' => $summary, 'rows' => $perProduct]];
+    }
+}

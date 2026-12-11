@@ -1,0 +1,184 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+
+import 'package:lending_app/core/router/routes.dart';
+import 'package:lending_app/core/theme/app_dimensions.dart';
+import 'package:lending_app/core/theme/app_spacing.dart';
+import 'package:lending_app/core/widgets/app_page_scaffold.dart';
+
+/// SettingsPage — grouped menu of every settings destination.
+class SettingsPage extends StatelessWidget {
+  const SettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const AppPageScaffold(
+      title: 'Settings',
+      maxWidth: AppDimensions.contentMaxWidth,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _SettingsSection(
+            title: 'Workspace',
+            tiles: [
+              _SettingsTile(
+                icon: Icons.business_outlined,
+                label: 'Organization',
+                route: Routes.organizationSettings,
+              ),
+              _SettingsTile(
+                icon: Icons.store_outlined,
+                label: 'Branch management',
+                route: Routes.branchManagement,
+              ),
+            ],
+          ),
+          SizedBox(height: AppSpacing.sectionGap),
+          _SettingsSection(
+            title: 'Team',
+            tiles: [
+              _SettingsTile(
+                icon: Icons.people_outline,
+                label: 'User management',
+                route: Routes.userManagement,
+              ),
+              _SettingsTile(
+                icon: Icons.admin_panel_settings_outlined,
+                label: 'Roles & permissions',
+                route: Routes.rolePermissions,
+              ),
+            ],
+          ),
+          SizedBox(height: AppSpacing.sectionGap),
+          _SettingsSection(
+            title: 'Lending rules',
+            tiles: [
+              _SettingsTile(
+                icon: Icons.payments_outlined,
+                label: 'Loan configuration',
+                route: Routes.loanConfiguration,
+              ),
+              _SettingsTile(
+                icon: Icons.percent_outlined,
+                label: 'Interest configuration',
+                route: Routes.interestConfiguration,
+              ),
+              _SettingsTile(
+                icon: Icons.warning_amber_outlined,
+                label: 'Penalty configuration',
+                route: Routes.penaltyConfiguration,
+              ),
+              _SettingsTile(
+                icon: Icons.sell_outlined,
+                label: 'Discount configuration',
+                route: Routes.discountConfiguration,
+              ),
+            ],
+          ),
+          SizedBox(height: AppSpacing.sectionGap),
+          _SettingsSection(
+            title: 'Account',
+            tiles: [
+              _SettingsTile(
+                icon: Icons.workspace_premium_outlined,
+                label: 'Subscription',
+                route: Routes.subscription,
+              ),
+              _SettingsTile(
+                icon: Icons.lock_outline,
+                label: 'Security',
+                route: Routes.securitySettings,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsSection extends StatelessWidget {
+  const _SettingsSection({required this.title, required this.tiles});
+
+  final String title;
+  final List<_SettingsTile> tiles;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+          child: Text(title, style: theme.textTheme.labelMedium),
+        ),
+        Container(
+          decoration: BoxDecoration(
+            color: scheme.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: scheme.outlineVariant),
+          ),
+          child: Column(
+            children: [
+              for (var i = 0; i < tiles.length; i++) ...[
+                tiles[i],
+                if (i < tiles.length - 1) const Divider(height: 1),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SettingsTile extends StatelessWidget {
+  const _SettingsTile({
+    required this.icon,
+    required this.label,
+    required this.route,
+  });
+
+  final IconData icon;
+  final String label;
+  final String route;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return InkWell(
+      onTap: () => context.push(route),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.lg,
+          vertical: AppSpacing.md,
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: scheme.primary.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, size: 18, color: scheme.primary),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Text(label, style: theme.textTheme.titleSmall),
+            ),
+            Icon(
+              Icons.chevron_right,
+              size: 18,
+              color: scheme.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

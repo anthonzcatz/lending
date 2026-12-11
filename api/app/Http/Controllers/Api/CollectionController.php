@@ -1,0 +1,145 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Loan;
+use App\Models\LoanSchedule;
+use App\Models\Payment;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+
+class CollectionController extends Controller
+{
+    /**
+     * Collection dashboard: due today, collected today, overdue buckets.
+     */
+    public function dashboard()
+    {
+        $today = now()->toDateString();
+
+        $dueToday = LoanSchedule::whereDate('due_date', $today)
+            ->whereColumn('amount_paid', '<', 'amount_due')
+            ->join('loans', 'loans.id', '=', 'loan_schedules.loan_id')
+            ->where('loans.status', 'active')
+            ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(amount_due - amount_paid),0) as amt')
+            ->first();
+
+        $collectedToday = Payment::whereDate('paid_at', $today)
+            ->where('status', 'posted')
+            ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(amount),0) as amt')
+            ->first();
+
+        $overdue = LoanSchedule::whereDate('due_date', '<', $today)
+            ->whereColumn('amount_paid', '<', 'amount_due')
+            ->join('loans', 'loans.id', '=', 'loan_schedules.loan_id')
+            ->where('loans.status', 'active')
+            ->selectRaw('COUNT(DISTINCT loans.id) as cnt, COALESCE(SUM(amount_due - amount_paid),0) as amt')
+            ->first();
+
+        $trend = Payment::where('status', 'posted')
+            ->whereDate('paid_at', '>=', now()->subDays(30)->toDateString())
+            ->selectRaw('DATE(paid_at) as label, SUM(amount) as value')
+            ->groupBy('label')
+            ->orderBy('label')
+            ->get()
+            ->map(fn ($r) => [
+                'label' => \Carbon\Carbon::parse($r->label)->format('m/d'),
+                'value' => (float) $r->value,
+            ]);
+
+        return ['data' => [
+            'kpis' => [
+                ['key' => 'due_today_count', 'label' => 'Due today', 'value' => (float) ($dueToday->cnt ?? 0), 'format' => 'number'],
+                ['key' => 'due_today_amount', 'label' => 'Due today (₱)', 'value' => (float) ($dueToday->amt ?? 0)],
+                ['key' => 'collected_today', 'label' => 'Collected today', 'value' => (float) ($collectedToday->amt ?? 0)],
+                ['key' => 'overdue_accounts', 'label' => 'Overdue accounts', 'value' => (float) ($overdue->cnt ?? 0), 'format' => 'number'],
+                ['key' => 'overdue_amount', 'label' => 'Overdue amount', 'value' => (float) ($overdue->amt ?? 0)],
+            ],
+            'charts' => [[
+                'key' => 'collection_trend',
+                'title' => 'Collections — last 30 days',
+                'type' => 'line',
+                'points' => $trend,
+            ]],
+            'recent_transactions' => [],
+            'upcoming_collections' => [],
+            'overdue_accounts' => [],
+        ]];
+    }
+
+    /**
+     * Accounts due for collection (schedule-level rows).
+     */
+    public function due(Request $request)
+    {
+        $today = now()->toDateString();
+        $query = LoanSchedule::query()
+            ->join('loans', 'loans.id', '=', 'loan_schedules.loan_id')
+            ->join('borrowers', 'borrowers.id', '=', 'loans.borrower_id')
+            ->where('loans.status', 'active')
+            ->whereColumn('loan_schedules.amount_paid', '<', 'loan_schedules.amount_due')
+            ->select([
+                'loan_schedules.id',
+                'loans.id as loan_id',
+                'loans.loan_no',
+                'borrowers.first_name',
+                'borrowers.last_name',
+                DB::raw("CONCAT(borrowers.first_name, ' ', borrowers.last_name) as borrower_name"),
+                'loan_schedules.due_date',
+                DB::raw('(loan_schedules.amount_due - loan_schedules.amount_paid) as amount_due'),
+                DB::raw("GREATEST(0, DATEDIFF('{$today}', loan_schedules.due_date)) as days_overdue"),
+            ]);
+
+        if ($search = $request->string('search')->trim()->toString()) {
+            $query->where(function ($q) use ($search) {
+                $q->where('loans.loan_no', 'like', "%{$search}%")
+                    ->orWhere('borrowers.first_name', 'like', "%{$search}%")
+                    ->orWhere('borrowers.last_name', 'like', "%{$search}%");
+            });
+        }
+        match ($request->string('due')->toString()) {
+            'today' => $query->whereDate('loan_schedules.due_date', $today),
+            'this_week' => $query->whereBetween('loan_schedules.due_date', [$today, now()->addWeek()->toDateString()]),
+            'overdue' => $query->whereDate('loan_schedules.due_date', '<', $today),
+            default => $query->whereDate('loan_schedules.due_date', '<=', now()->addWeeks(2)->toDateString()),
+        };
+
+        return $query->orderBy('loan_schedules.due_date')
+            ->paginate((int) $request->integer('per_page', 20));
+    }
+
+    /**
+     * Overdue accounts grouped per loan.
+     */
+    public function overdue(Request $request)
+    {
+        $today = now()->toDateString();
+        $query = Loan::query()
+            ->join('borrowers', 'borrowers.id', '=', 'loans.borrower_id')
+            ->join('loan_schedules', 'loan_schedules.loan_id', '=', 'loans.id')
+            ->where('loans.status', 'active')
+            ->whereDate('loan_schedules.due_date', '<', $today)
+            ->whereColumn('loan_schedules.amount_paid', '<', 'loan_schedules.amount_due')
+            ->groupBy('loans.id', 'loans.loan_no', 'borrowers.first_name', 'borrowers.last_name')
+            ->select([
+                'loans.id as loan_id',
+                'loans.loan_no',
+                DB::raw("CONCAT(borrowers.first_name, ' ', borrowers.last_name) as borrower_name"),
+                DB::raw('MIN(loan_schedules.due_date) as first_overdue'),
+                DB::raw("MAX(GREATEST(0, DATEDIFF('{$today}', loan_schedules.due_date))) as days_overdue"),
+                DB::raw('SUM(loan_schedules.amount_due - loan_schedules.amount_paid) as overdue_amount'),
+            ]);
+
+        if ($search = $request->string('search')->trim()->toString()) {
+            $query->where(function ($q) use ($search) {
+                $q->where('loans.loan_no', 'like', "%{$search}%")
+                    ->orWhere('borrowers.first_name', 'like', "%{$search}%")
+                    ->orWhere('borrowers.last_name', 'like', "%{$search}%");
+            });
+        }
+
+        return $query->orderByDesc('days_overdue')
+            ->paginate((int) $request->integer('per_page', 20));
+    }
+}

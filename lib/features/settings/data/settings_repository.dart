@@ -1,0 +1,73 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/providers/app_providers.dart';
+import '../../../core/utils/list_query.dart';
+import '../../../core/utils/paginated.dart';
+import '../../../shared/models/organization.dart';
+import '../../../shared/models/user.dart';
+
+final settingsRepositoryProvider = Provider<SettingsRepository>(
+  (ref) => SettingsRepository(ref),
+);
+
+class SettingsRepository {
+  SettingsRepository(this._ref);
+  final Ref _ref;
+
+  Future<OrganizationSettings> organization() async {
+    final res = await _ref.read(apiClientProvider).get('/settings/organization');
+    return OrganizationSettings.fromJson(
+      Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? res ?? const {}),
+    );
+  }
+
+  Future<List<Branch>> branches() async {
+    final res = await _ref.read(apiClientProvider).get('/branches');
+    return ((res as Map?)?['data'] as List? ?? res as List? ?? const [])
+        .map((e) => Branch.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<Paginated<AppUser>> users(ListQuery query) async {
+    final res = await _ref
+        .read(apiClientProvider)
+        .get('/users', query: query.toQuery());
+    return Paginated.fromJson(
+      Map<String, dynamic>.from(res as Map? ?? const {}),
+      AppUser.fromJson,
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> roles() async {
+    final res = await _ref.read(apiClientProvider).get('/roles');
+    return ((res as Map?)?['data'] as List? ?? res as List? ?? const [])
+        .cast<Map<String, dynamic>>();
+  }
+
+  /// Module configuration (loan / interest / penalty / discount
+  /// thresholds) as a flat map — keyed by the section name.
+  Future<Map<String, dynamic>> configuration(String section) async {
+    final res =
+        await _ref.read(apiClientProvider).get('/settings/config/$section');
+    return Map<String, dynamic>.from(
+      (res as Map?)?['data'] as Map? ?? res ?? const {},
+    );
+  }
+
+  Future<void> saveConfiguration(
+    String section,
+    Map<String, dynamic> body,
+  ) async {
+    await _ref
+        .read(apiClientProvider)
+        .put('/settings/config/$section', body: body);
+  }
+
+  Future<Map<String, dynamic>> subscription() async {
+    final res =
+        await _ref.read(apiClientProvider).get('/settings/subscription');
+    return Map<String, dynamic>.from(
+      (res as Map?)?['data'] as Map? ?? res ?? const {},
+    );
+  }
+}
