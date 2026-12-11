@@ -19,7 +19,7 @@ class CapitalTransaction extends Model
 
     protected function casts(): array
     {
-        return ['transacted_at' => 'datetime'];
+        return ['transacted_at' => 'datetime', 'amount' => 'float'];
     }
 
     public function investor(): BelongsTo

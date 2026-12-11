@@ -24,6 +24,11 @@ class Payment extends Model
         return [
             'paid_at' => 'datetime',
             'reversed_at' => 'datetime',
+            'amount' => 'float',
+            'principal_paid' => 'float',
+            'interest_paid' => 'float',
+            'penalty_paid' => 'float',
+            'excess_amount' => 'float',
         ];
     }
 

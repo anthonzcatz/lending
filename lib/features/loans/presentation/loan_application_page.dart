@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -8,13 +7,17 @@ import 'package:lending_app/core/router/routes.dart';
 import 'package:lending_app/core/theme/app_dimensions.dart';
 import 'package:lending_app/core/theme/app_spacing.dart';
 import 'package:lending_app/core/utils/formatters.dart';
+import 'package:lending_app/core/utils/list_query.dart';
 import 'package:lending_app/core/utils/validators.dart';
 import 'package:lending_app/core/widgets/app_buttons.dart';
 import 'package:lending_app/core/widgets/app_dialogs.dart';
+import 'package:lending_app/core/widgets/app_entity_picker.dart';
 import 'package:lending_app/core/widgets/app_fields.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
+import 'package:lending_app/features/borrowers/data/borrower_repository.dart';
 import 'package:lending_app/features/loans/application/loan_providers.dart';
 import 'package:lending_app/features/loans/data/loan_repository.dart';
+import 'package:lending_app/shared/models/borrower.dart';
 import 'package:lending_app/shared/models/loan.dart';
 
 /// LoanApplicationPage — validated form for a new loan application.
@@ -35,9 +38,9 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
   static const _termOptions = [6, 12, 18, 24];
 
   final _formKey = GlobalKey<FormState>();
-  final _borrowerId = TextEditingController();
   final _amount = TextEditingController();
 
+  Borrower? _borrower;
   int? _productId;
   int? _term;
   DateTime? _disbursementDate;
@@ -49,19 +52,36 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
   @override
   void initState() {
     super.initState();
-    if (widget.borrowerId != null) {
-      _borrowerId.text = '${widget.borrowerId}';
+    _amount.addListener(() => _dirty = true);
+    if (widget.borrowerId != null) _loadPreselectedBorrower();
+  }
+
+  Future<void> _loadPreselectedBorrower() async {
+    try {
+      final borrower = await ref
+          .read(borrowerRepositoryProvider)
+          .detail(widget.borrowerId!);
+      if (mounted) setState(() => _borrower = borrower);
+    } on ApiException {
+      // Leave unselected — the user can still pick a borrower.
     }
-    for (final c in [_borrowerId, _amount]) {
-      c.addListener(() => _dirty = true);
-    }
+  }
+
+  Future<List<Borrower>> _searchBorrowers(String query) async {
+    final page = await ref.read(borrowerRepositoryProvider).list(
+          ListQuery(
+            search: query,
+            filters: const {'status': 'active'},
+            sortBy: 'name',
+            sortDir: 'asc',
+          ),
+        );
+    return page.items;
   }
 
   @override
   void dispose() {
-    for (final c in [_borrowerId, _amount]) {
-      c.dispose();
-    }
+    _amount.dispose();
     super.dispose();
   }
 
@@ -81,7 +101,7 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
     });
     try {
       final loan = await ref.read(loanRepositoryProvider).apply({
-        'borrower_id': int.parse(_borrowerId.text.trim()),
+        'borrower_id': _borrower!.id,
         'loan_product_id': product.id,
         'principal': double.parse(_amount.text.replaceAll(',', '')),
         'term_months': _term,
@@ -149,20 +169,28 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
                 ),
                 const SizedBox(height: AppSpacing.md),
               ],
-              AppTextField(
-                label: 'Borrower ID',
+              AppEntityPicker<Borrower>(
+                label: 'Borrower',
                 required: true,
-                controller: _borrowerId,
-                hint: 'Borrower ID \u2014 from Borrowers page',
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                validator: (v) {
-                  final requiredError = Validators.required(v, 'Borrower ID');
-                  if (requiredError != null) return requiredError;
-                  return int.tryParse(v!.trim()) == null
-                      ? 'Enter a valid borrower ID'
-                      : null;
-                },
+                value: _borrower,
+                hint: 'Select borrower',
+                searchHint: 'Search name, reference no., phone',
+                emptyLabel: 'No active borrowers found',
+                loader: _searchBorrowers,
+                itemTitle: (b) => b.fullName,
+                itemSubtitle: (b) => b.referenceNo,
+                itemTrailing: (b) => b.activeLoans > 0
+                    ? Text(
+                        '${b.activeLoans} active',
+                        style: Theme.of(context).textTheme.labelSmall,
+                      )
+                    : null,
+                onChanged: (b) => setState(() {
+                  _borrower = b;
+                  _dirty = true;
+                }),
+                validator: (v) =>
+                    v == null ? 'Borrower is required' : null,
               ),
               const SizedBox(height: AppSpacing.lg),
               AppDropdown<LoanProduct>(

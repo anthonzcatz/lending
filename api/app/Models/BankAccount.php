@@ -16,6 +16,6 @@ class BankAccount extends Model
 
     protected function casts(): array
     {
-        return ['last_reconciled_at' => 'datetime'];
+        return ['last_reconciled_at' => 'datetime', 'balance' => 'float'];
     }
 }

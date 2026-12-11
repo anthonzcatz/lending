@@ -8,14 +8,18 @@ import 'package:lending_app/core/router/routes.dart';
 import 'package:lending_app/core/theme/app_dimensions.dart';
 import 'package:lending_app/core/theme/app_spacing.dart';
 import 'package:lending_app/core/utils/formatters.dart';
+import 'package:lending_app/core/utils/list_query.dart';
 import 'package:lending_app/core/utils/validators.dart';
 import 'package:lending_app/core/widgets/app_buttons.dart';
 import 'package:lending_app/core/widgets/app_dialogs.dart';
+import 'package:lending_app/core/widgets/app_entity_picker.dart';
 import 'package:lending_app/core/widgets/app_fields.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/features/collections/application/collection_providers.dart';
 import 'package:lending_app/features/collections/data/collection_repository.dart';
 import 'package:lending_app/features/loans/application/loan_providers.dart';
+import 'package:lending_app/features/loans/data/loan_repository.dart';
+import 'package:lending_app/shared/models/loan.dart';
 import 'package:lending_app/shared/models/payment.dart';
 
 /// RecordPaymentPage — preview → allocation breakdown → confirm →
@@ -34,9 +38,10 @@ class RecordPaymentPage extends ConsumerStatefulWidget {
 
 class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
   final _formKey = GlobalKey<FormState>();
-  final _loanIdCtrl = TextEditingController();
   final _amountCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
+
+  Loan? _loan;
 
   static const _methods = {
     'cash': 'Cash',
@@ -58,7 +63,7 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
   bool _dirty = false;
   String? _error;
 
-  int? get _loanId => int.tryParse(_loanIdCtrl.text.trim());
+  int? get _loanId => _loan?.id;
   double? get _amount =>
       double.tryParse(_amountCtrl.text.replaceAll(',', ''));
 
@@ -70,15 +75,37 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
   @override
   void initState() {
     super.initState();
-    if (widget.loanId != null) _loanIdCtrl.text = '${widget.loanId}';
-    for (final c in [_loanIdCtrl, _amountCtrl, _notesCtrl]) {
+    if (widget.loanId != null) _loadPreselectedLoan();
+    for (final c in [_amountCtrl, _notesCtrl]) {
       c.addListener(() => _dirty = true);
     }
   }
 
+  Future<void> _loadPreselectedLoan() async {
+    try {
+      final loan = await ref
+          .read(loanRepositoryProvider)
+          .detail(widget.loanId!);
+      if (mounted) setState(() => _loan = loan);
+    } on ApiException {
+      // Leave unselected — the user can still pick a loan.
+    }
+  }
+
+  Future<List<Loan>> _searchLoans(String query) async {
+    final page = await ref.read(loanRepositoryProvider).list(
+          ListQuery(
+            search: query,
+            filters: const {'status': 'active,overdue'},
+            sortDir: 'asc',
+          ),
+        );
+    return page.items;
+  }
+
   @override
   void dispose() {
-    for (final c in [_loanIdCtrl, _amountCtrl, _notesCtrl]) {
+    for (final c in [_amountCtrl, _notesCtrl]) {
       c.dispose();
     }
     super.dispose();
@@ -203,22 +230,31 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
                 ),
                 const SizedBox(height: AppSpacing.lg),
               ],
-              AppTextField(
-                label: 'Loan ID',
+              AppEntityPicker<Loan>(
+                label: 'Loan',
                 required: true,
-                controller: _loanIdCtrl,
-                keyboardType: TextInputType.number,
-                prefixIcon: Icons.tag,
-                onChanged: (_) => _invalidatePreview(),
-                validator: (v) {
-                  if (Validators.required(v, 'Loan ID') != null) {
-                    return 'Loan ID is required';
-                  }
-                  if (int.tryParse(v!.trim()) == null) {
-                    return 'Enter a valid loan ID';
-                  }
-                  return null;
+                value: _loan,
+                hint: 'Select loan',
+                searchHint: 'Search loan no. or borrower',
+                emptyLabel: 'No active or overdue loans found',
+                loader: _searchLoans,
+                itemTitle: (l) => '${l.loanNo} · ${l.borrowerName}',
+                itemSubtitle: (l) =>
+                    'Balance ${Formatters.peso(l.outstandingTotal)}',
+                itemTrailing: (l) => l.isOverdue
+                    ? const Icon(
+                        Icons.warning_amber_outlined,
+                        size: 18,
+                      )
+                    : null,
+                onChanged: (l) {
+                  _invalidatePreview();
+                  setState(() {
+                    _loan = l;
+                    _dirty = true;
+                  });
                 },
+                validator: (v) => v == null ? 'Loan is required' : null,
               ),
               const SizedBox(height: AppSpacing.lg),
               AppTextField(

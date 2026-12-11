@@ -14,7 +14,13 @@ class LoanSchedule extends Model
 
     protected function casts(): array
     {
-        return ['due_date' => 'date'];
+        return [
+            'due_date' => 'date',
+            'amount_due' => 'float',
+            'principal_due' => 'float',
+            'interest_due' => 'float',
+            'amount_paid' => 'float',
+        ];
     }
 
     public function loan(): BelongsTo

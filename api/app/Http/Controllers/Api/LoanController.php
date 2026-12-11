@@ -27,7 +27,8 @@ class LoanController extends Controller
             });
         }
         if ($status = $request->string('status')->trim()->toString()) {
-            $query->where('status', $status);
+            $statuses = array_filter(array_map('trim', explode(',', $status)));
+            $query->whereIn('status', $statuses);
         }
         if ($product = $request->string('product')->trim()->toString()) {
             $query->whereHas('product', fn ($p) => $p->where('name', $product));

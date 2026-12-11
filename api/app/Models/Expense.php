@@ -19,7 +19,7 @@ class Expense extends Model
 
     protected function casts(): array
     {
-        return ['date' => 'date'];
+        return ['date' => 'date', 'amount' => 'float'];
     }
 
     public function recorder(): BelongsTo

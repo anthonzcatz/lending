@@ -26,6 +26,13 @@ class Loan extends Model
         return [
             'disbursed_at' => 'date',
             'maturity_date' => 'date',
+            'principal' => 'float',
+            'interest_rate' => 'float',
+            'interest_amount' => 'float',
+            'total_payable' => 'float',
+            'outstanding_principal' => 'float',
+            'outstanding_interest' => 'float',
+            'outstanding_penalty' => 'float',
         ];
     }
 

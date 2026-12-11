@@ -19,7 +19,11 @@ class ProfitDistribution extends Model
 
     protected function casts(): array
     {
-        return ['distributed_at' => 'datetime'];
+        return [
+            'distributed_at' => 'datetime',
+            'amount' => 'float',
+            'share_percent' => 'float',
+        ];
     }
 
     public function investor(): BelongsTo

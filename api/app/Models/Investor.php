@@ -15,6 +15,15 @@ class Investor extends Model
         'total_capital', 'share_percent', 'profit_earned',
     ];
 
+    protected function casts(): array
+    {
+        return [
+            'total_capital' => 'float',
+            'share_percent' => 'float',
+            'profit_earned' => 'float',
+        ];
+    }
+
     public function capitalTransactions(): HasMany
     {
         return $this->hasMany(CapitalTransaction::class);
