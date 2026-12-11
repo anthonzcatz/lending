@@ -253,6 +253,7 @@ class _DashboardBody extends StatelessWidget {
                         ? false
                         : null,
                 compact: layout == LayoutClass.compact,
+                format: kpi.format,
               ),
           ],
         ),

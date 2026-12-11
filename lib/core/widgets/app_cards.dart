@@ -48,6 +48,7 @@ class AppSummaryCard extends StatelessWidget {
     this.icon,
     this.onTap,
     this.compact = false,
+    this.format = 'currency',
   });
 
   final String label;
@@ -57,6 +58,7 @@ class AppSummaryCard extends StatelessWidget {
   final IconData? icon;
   final VoidCallback? onTap;
   final bool compact;
+  final String format; // currency | number | percent
 
   @override
   Widget build(BuildContext context) {
@@ -96,11 +98,26 @@ class AppSummaryCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: AppSpacing.sm),
-              AppAmountDisplay(
-                amount: value,
-                size: compact ? 18 : 22,
-                compact: compact,
-              ),
+              if (format == 'currency')
+                AppAmountDisplay(
+                  amount: value,
+                  size: compact ? 18 : 22,
+                  compact: compact,
+                )
+              else
+                Text(
+                  format == 'percent'
+                      ? Formatters.percent(value)
+                      : Formatters.number(value),
+                  style: TextStyle(
+                    fontFamily: 'WorkSans',
+                    fontSize: compact ? 18 : 22,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.3,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: scheme.onSurface,
+                  ),
+                ),
               if (delta != null) ...[
                 const SizedBox(height: AppSpacing.xs),
                 Row(

@@ -138,6 +138,7 @@ class _Body extends StatelessWidget {
                           : null,
                   icon: icon,
                   compact: compact,
+                  format: kpi.format,
                 ),
           ],
         ),
