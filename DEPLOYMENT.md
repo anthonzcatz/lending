@@ -1,7 +1,13 @@
 # Deployment Guide — Hostinger Shared Hosting
 
 Step-by-step procedure for shipping the Laravel API to a Hostinger
-shared plan (the `api.your-domain.com` subdomain already exists).
+shared plan at `api.jdco.online`.
+
+> **Ready-made upload package**: `dist/` contains pre-built
+> `lending_api.zip`, `public_html.zip`, `lending_seed.sql` and
+> `DEPLOY_STEPS.md` (click-by-click hPanel instructions). Follow that
+> file for the actual upload; this document is the reference for how
+> the package is structured and how to rebuild it.
 
 ## 1. Prepare the API build locally
 
@@ -32,7 +38,7 @@ contents into the subdomain docroot:
 │   ├── app/ bootstrap/ config/ database/ routes/ storage/ vendor/
 │   ├── artisan
 │   └── .env                ← production env (see §4)
-└── domains/api.your-domain.com/public_html/
+└── domains/api.jdco.online/public_html/
     ├── index.php           ← from api/public/index.php (edited, §3)
     ├── .htaccess           ← from api/public/.htaccess
     ├── favicon.ico  robots.txt
@@ -59,7 +65,7 @@ APP_NAME="Lending API"
 APP_ENV=production
 APP_DEBUG=false
 APP_KEY=                    # generate locally: php artisan key:generate --show
-APP_URL=https://api.your-domain.com
+APP_URL=https://api.jdco.online
 
 DB_CONNECTION=mysql
 DB_HOST=localhost           # Hostinger shared MySQL is 'localhost'
@@ -111,13 +117,13 @@ the SQL via phpMyAdmin, and import it into the Hostinger MySQL panel.
 Rebuild the app with the production API URL:
 
 ```bat
-flutter build apk --release --dart-define=API_BASE_URL=https://api.your-domain.com/api/v1
+flutter build apk --release --dart-define=API_BASE_URL=https://api.jdco.online/api/v1
 ```
 
 ## 9. Post-deploy smoke tests
 
 ```sh
-curl -X POST https://api.your-domain.com/api/v1/auth/login \
+curl -X POST https://api.jdco.online/api/v1/auth/login \
   -H "Content-Type: application/json" \
   -d '{"email":"admin@lending.test","password":"password123"}'
 ```
