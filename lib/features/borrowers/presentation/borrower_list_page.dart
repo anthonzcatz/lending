@@ -11,6 +11,7 @@ import '../../../core/widgets/app_filter_panel.dart';
 import '../../../core/widgets/app_page_scaffold.dart';
 import '../../../core/widgets/app_pagination.dart';
 import '../../../core/widgets/app_states.dart';
+import '../../../core/widgets/app_skeleton.dart';
 import '../application/borrower_providers.dart';
 
 /// BorrowerListPage — search (debounced), status filter, sorting,
@@ -64,7 +65,7 @@ class BorrowerListPage extends ConsumerWidget {
                 .state = const ListQuery(),
           ),
           list.when(
-            loading: () => const AppLoadingState(height: 300),
+            loading: () => const AppSkeletonList(),
             error: (e, _) => AppErrorState(
               message: e.toString(),
               height: 300,

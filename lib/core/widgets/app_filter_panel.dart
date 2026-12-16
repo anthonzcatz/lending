@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_spacing.dart';
+import '../utils/formatters.dart';
 
 /// Single selectable filter option (status, branch, product, method).
 class AppFilterOption {
@@ -58,7 +59,7 @@ class AppFilterPanel extends StatelessWidget {
               children: [
                 for (final option in filter.options) ...[
                   ChoiceChip(
-                    label: Text(option),
+                    label: Text(Formatters.titleCase(option)),
                     selected: values[filter.key] == option,
                     onSelected: (selected) {
                       final next = Map<String, String>.from(values);

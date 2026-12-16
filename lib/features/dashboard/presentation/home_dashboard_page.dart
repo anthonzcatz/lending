@@ -4,12 +4,16 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/router/routes.dart';
+import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_dimensions.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/app_cards.dart';
 import '../../../core/widgets/app_chart_container.dart';
 import '../../../core/widgets/app_charts.dart';
+import '../../../core/widgets/app_count_up.dart';
+import '../../../core/widgets/app_motion.dart';
+import '../../../core/widgets/app_skeleton.dart';
 import '../../../core/widgets/app_states.dart';
 import '../../../shared/models/analytics.dart';
 import '../../auth/application/auth_controller.dart';
@@ -190,8 +194,9 @@ class HomeDashboardPage extends ConsumerWidget {
                         maxWidth: AppDimensions.wideContentMaxWidth,
                       ),
                       child: data.when(
-                        loading: () =>
-                            const AppLoadingState(height: 320),
+                        loading: () => AppSkeletonDashboard(
+                          columns: kpiColumns,
+                        ),
                         error: (e, _) => AppErrorState(
                           message: e.toString(),
                           onRetry: () =>
@@ -227,56 +232,95 @@ class _DashboardBody extends StatelessWidget {
   final int kpiColumns;
   final LayoutClass layout;
 
+  static const _kpiIcons = <String, IconData>{
+    'total_capital': Icons.account_balance_outlined,
+    'available_cash': Icons.payments_outlined,
+    'active_loan_portfolio': Icons.folder_open_outlined,
+    'outstanding_principal': Icons.trending_up_outlined,
+    'outstanding_interest': Icons.percent_outlined,
+    'expected_collections': Icons.event_available_outlined,
+    'actual_collections': Icons.savings_outlined,
+    'interest_income': Icons.show_chart_outlined,
+    'fee_income': Icons.receipt_long_outlined,
+    'penalty_income': Icons.warning_amber_outlined,
+  };
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final capital = data.kpis.where((k) => k.key == 'total_capital').firstOrNull;
+    final cash = data.kpis.where((k) => k.key == 'available_cash').firstOrNull;
+    final gridKpis = data.kpis
+        .where((k) => k.key != 'total_capital' && k.key != 'available_cash')
+        .take(8)
+        .toList();
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // ── Hero: capital position ─────────────────────────────────
+        if (capital != null || cash != null)
+          FadeInSlide(
+            child: _HeroCapitalCard(
+              capital: capital?.value ?? 0,
+              cash: cash?.value ?? 0,
+            ),
+          ),
+        const SizedBox(height: AppSpacing.lg),
+
         // ── KPI cards (§D2) ─────────────────────────────────────────
-        GridView.count(
-          crossAxisCount: kpiColumns,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: AppSpacing.md,
-          crossAxisSpacing: AppSpacing.md,
-          childAspectRatio: layout == LayoutClass.compact ? 1.5 : 1.7,
-          children: [
-            for (final kpi in data.kpis.take(8))
-              AppSummaryCard(
-                label: kpi.label,
-                value: kpi.value,
-                delta: kpi.delta,
-                deltaPositive: kpi.deltaDirection == 'up'
-                    ? true
-                    : kpi.deltaDirection == 'down'
-                        ? false
-                        : null,
-                compact: layout == LayoutClass.compact,
-                format: kpi.format,
-              ),
-          ],
+        FadeInSlide(
+          delay: staggerDelay(1),
+          child: GridView.count(
+            crossAxisCount: kpiColumns,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: AppSpacing.md,
+            crossAxisSpacing: AppSpacing.md,
+            childAspectRatio: layout == LayoutClass.compact ? 1.5 : 1.7,
+            children: [
+              for (final kpi in gridKpis)
+                AppSummaryCard(
+                  label: kpi.label,
+                  value: kpi.value,
+                  delta: kpi.delta,
+                  deltaPositive: kpi.deltaDirection == 'up'
+                      ? true
+                      : kpi.deltaDirection == 'down'
+                          ? false
+                          : null,
+                  compact: layout == LayoutClass.compact,
+                  format: kpi.format,
+                  icon: _kpiIcons[kpi.key],
+                ),
+            ],
+          ),
         ),
         const SizedBox(height: AppSpacing.xxl),
 
         // ── Charts (§D3) ────────────────────────────────────────────
-        if (layout == LayoutClass.expanded)
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                flex: 3,
-                child: _trendChart(context, data),
-              ),
-              const SizedBox(width: AppSpacing.lg),
-              Expanded(flex: 2, child: _portfolioChart(context, data)),
-            ],
-          )
-        else ...[
-          _trendChart(context, data),
-          const SizedBox(height: AppSpacing.lg),
-          _portfolioChart(context, data),
-        ],
+        FadeInSlide(
+          delay: staggerDelay(2),
+          child: layout == LayoutClass.expanded
+              ? Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: _trendChart(context, data),
+                    ),
+                    const SizedBox(width: AppSpacing.lg),
+                    Expanded(flex: 2, child: _portfolioChart(context, data)),
+                  ],
+                )
+              : Column(
+                  children: [
+                    _trendChart(context, data),
+                    const SizedBox(height: AppSpacing.lg),
+                    _portfolioChart(context, data),
+                  ],
+                ),
+        ),
         const SizedBox(height: AppSpacing.xxl),
 
         // ── Lists: recent / upcoming / overdue ──────────────────────
@@ -484,6 +528,110 @@ class _MiniStatus extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: Theme.of(context).textTheme.labelSmall,
+    );
+  }
+}
+
+/// Hero capital position card — the headline numbers of the business
+/// on a deep brand gradient. Total capital is the primary figure;
+/// available cash sits beside it as the deployable amount.
+class _HeroCapitalCard extends StatelessWidget {
+  const _HeroCapitalCard({required this.capital, required this.cash});
+
+  final double capital;
+  final double cash;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(AppSpacing.xl),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppColors.primary, AppColors.primaryDark],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(
+            color: scheme.primary.withValues(alpha: 0.35),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.account_balance_outlined,
+                size: 14,
+                color: Colors.white.withValues(alpha: 0.7),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Text(
+                'TOTAL CAPITAL',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 1.4,
+                  color: Colors.white.withValues(alpha: 0.7),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          CountUpText(
+            value: capital,
+            format: (v) => Formatters.peso(v, showCents: false),
+            style: const TextStyle(
+              fontFamily: 'WorkSans',
+              fontSize: 30,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.5,
+              color: Colors.white,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.xs + 2,
+            ),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.payments_outlined,
+                  size: 13,
+                  color: Colors.white.withValues(alpha: 0.85),
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                CountUpText(
+                  value: cash,
+                  format: (v) =>
+                      '${Formatters.peso(v, showCents: false)} available cash',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white.withValues(alpha: 0.9),
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

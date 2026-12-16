@@ -5,6 +5,8 @@ import '../theme/app_shadows.dart';
 import '../theme/app_spacing.dart';
 import '../utils/formatters.dart';
 import 'app_badges.dart';
+import 'app_count_up.dart';
+import 'app_motion.dart';
 
 /// Section heading with optional trailing action.
 class AppSectionHeader extends StatelessWidget {
@@ -66,11 +68,18 @@ class AppSummaryCard extends StatelessWidget {
     final trendColor = deltaPositive == null
         ? scheme.onSurfaceVariant
         : (deltaPositive! ? scheme.primary : scheme.error);
-    return Material(
-      color: scheme.surface,
-      borderRadius: AppRadius.cardRadius,
-      child: InkWell(
-        onTap: onTap,
+    final valueStyle = TextStyle(
+      fontFamily: 'WorkSans',
+      fontSize: compact ? 18 : 22,
+      fontWeight: FontWeight.w700,
+      letterSpacing: -0.3,
+      fontFeatures: const [FontFeature.tabularFigures()],
+      color: scheme.onSurface,
+    );
+    return PressableScale(
+      onTap: onTap,
+      child: Material(
+        color: scheme.surface,
         borderRadius: AppRadius.cardRadius,
         child: Container(
           padding: const EdgeInsets.all(AppSpacing.lg),
@@ -84,6 +93,7 @@ class AppSummaryCard extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
                     child: Text(
@@ -93,31 +103,32 @@ class AppSummaryCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  if (icon != null)
-                    Icon(icon, size: 16, color: scheme.onSurfaceVariant),
+                  if (icon != null) ...[
+                    const SizedBox(width: AppSpacing.sm),
+                    Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: scheme.primary.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(icon, size: 15, color: scheme.primary),
+                    ),
+                  ],
                 ],
               ),
               const SizedBox(height: AppSpacing.sm),
-              if (format == 'currency')
-                AppAmountDisplay(
-                  amount: value,
-                  size: compact ? 18 : 22,
-                  compact: compact,
-                )
-              else
-                Text(
-                  format == 'percent'
-                      ? Formatters.percent(value)
-                      : Formatters.number(value),
-                  style: TextStyle(
-                    fontFamily: 'WorkSans',
-                    fontSize: compact ? 18 : 22,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.3,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                    color: scheme.onSurface,
-                  ),
-                ),
+              CountUpText(
+                value: value,
+                format: format == 'currency'
+                    ? (v) => Formatters.peso(v, showCents: !compact)
+                    : format == 'percent'
+                        ? Formatters.percent
+                        : Formatters.number,
+                style: valueStyle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
               if (delta != null) ...[
                 const SizedBox(height: AppSpacing.xs),
                 Row(

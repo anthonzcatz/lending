@@ -1,7 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../theme/app_dimensions.dart';
 import '../theme/app_radius.dart';
+
+/// Light haptic on committed actions — the tactile layer of premium
+/// mobile UX. No-op on platforms without haptic support.
+void _actionHaptic() {
+  HapticFeedback.lightImpact();
+}
 
 /// Primary action button with loading + duplicate-submission protection.
 class AppPrimaryButton extends StatelessWidget {
@@ -26,7 +33,12 @@ class AppPrimaryButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final child = ElevatedButton(
-      onPressed: loading ? null : onPressed,
+      onPressed: loading || onPressed == null
+          ? null
+          : () {
+              _actionHaptic();
+              onPressed!();
+            },
       style: danger
           ? ElevatedButton.styleFrom(
               backgroundColor: scheme.error,

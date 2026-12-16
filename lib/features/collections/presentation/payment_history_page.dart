@@ -12,6 +12,7 @@ import 'package:lending_app/core/widgets/app_filter_panel.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_pagination.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
+import '../../../core/widgets/app_skeleton.dart';
 import 'package:lending_app/features/collections/application/collection_providers.dart';
 import 'package:lending_app/shared/models/payment.dart';
 
@@ -71,7 +72,7 @@ class PaymentHistoryPage extends ConsumerWidget {
                 .state = const ListQuery(),
           ),
           list.when(
-            loading: () => const AppLoadingState(height: 300),
+            loading: () => const AppSkeletonList(),
             error: (e, _) => AppErrorState(
               message: e.toString(),
               height: 300,

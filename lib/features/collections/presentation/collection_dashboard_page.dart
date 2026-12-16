@@ -11,6 +11,7 @@ import 'package:lending_app/core/widgets/app_chart_container.dart';
 import 'package:lending_app/core/widgets/app_charts.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
+import '../../../core/widgets/app_skeleton.dart';
 import 'package:lending_app/features/collections/application/collection_providers.dart';
 import 'package:lending_app/shared/models/analytics.dart';
 
@@ -39,7 +40,7 @@ class CollectionDashboardPage extends ConsumerWidget {
         await ref.read(collectionDashboardProvider.future);
       },
       child: data.when(
-        loading: () => const AppLoadingState(height: 400),
+        loading: () => const AppSkeletonList(count: 4),
         error: (e, _) => AppErrorState(
           message: e.toString(),
           height: 400,
