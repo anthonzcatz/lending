@@ -6,6 +6,9 @@ use Symfony\Component\Console\Input\ArgvInput;
 
 define('LARAVEL_START', microtime(true));
 
+// Clear machine-global env injection before anything boots...
+require __DIR__.'/bootstrap/sanitize_env.php';
+
 // Register the Composer autoloader...
 require __DIR__.'/vendor/autoload.php';
 
