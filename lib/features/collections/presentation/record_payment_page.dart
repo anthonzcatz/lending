@@ -96,7 +96,7 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
     final page = await ref.read(loanRepositoryProvider).list(
           ListQuery(
             search: query,
-            filters: const {'status': 'active,overdue'},
+            filters: const {'status': 'active,overdue,written_off'},
             sortDir: 'asc',
           ),
         );
@@ -236,7 +236,7 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
                 value: _loan,
                 hint: 'Select loan',
                 searchHint: 'Search loan no. or borrower',
-                emptyLabel: 'No active or overdue loans found',
+                emptyLabel: 'No active, overdue, or written-off loans found',
                 loader: _searchLoans,
                 itemTitle: (l) => '${l.loanNo} · ${l.borrowerName}',
                 itemSubtitle: (l) =>

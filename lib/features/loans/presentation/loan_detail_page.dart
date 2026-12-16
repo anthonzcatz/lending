@@ -9,6 +9,7 @@ import 'package:lending_app/core/widgets/app_cards.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
 import 'package:lending_app/features/loans/application/loan_providers.dart';
+import 'package:lending_app/features/loans/presentation/loan_detail_actions.dart';
 import 'package:lending_app/shared/models/loan.dart';
 
 /// LoanDetailPage — §C5 template: header, loan terms + repayment
@@ -99,6 +100,52 @@ class _Body extends ConsumerWidget {
         ),
         const SizedBox(height: AppSpacing.lg),
 
+        // ── Written-off banner ──────────────────────────────────────
+        if (loan.status == 'written_off') ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            decoration: BoxDecoration(
+              color: scheme.errorContainer.withValues(alpha: 0.4),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: scheme.error.withValues(alpha: 0.4)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.warning_amber_rounded,
+                        size: 18, color: scheme.error),
+                    const SizedBox(width: AppSpacing.sm),
+                    Text(
+                      'Written off as bad debt',
+                      style: theme.textTheme.titleSmall
+                          ?.copyWith(color: scheme.error),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  'Written off on ${Formatters.date(loan.writtenOffAt)}. '
+                  'The borrower is blacklisted from new loans. '
+                  'Payments can still be recorded as recoveries.',
+                  style: theme.textTheme.bodySmall,
+                ),
+                if ((loan.writeOffReason ?? '').isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    'Reason: ${loan.writeOffReason}',
+                    style: theme.textTheme.bodySmall
+                        ?.copyWith(fontStyle: FontStyle.italic),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+        ],
+
         // ── Loan info ───────────────────────────────────────────────
         Container(
           padding: const EdgeInsets.all(AppSpacing.lg),
@@ -152,6 +199,20 @@ class _Body extends ConsumerWidget {
               ),
               _row(context, 'Disbursed', Formatters.date(loan.disbursedAt)),
               _row(context, 'Maturity', Formatters.date(loan.maturityDate)),
+              if ((loan.comakerName ?? '').isNotEmpty)
+                _row(
+                  context,
+                  'Co-maker',
+                  _comakerLabel(loan),
+                ),
+              if ((loan.collateralType ?? '').isNotEmpty)
+                _row(
+                  context,
+                  'Collateral',
+                  _collateralLabel(loan),
+                ),
+              if ((loan.collateralDescription ?? '').isNotEmpty)
+                _row(context, 'Collateral detail', loan.collateralDescription!),
             ],
           ),
         ),
@@ -204,6 +265,10 @@ class _Body extends ConsumerWidget {
         ),
         const SizedBox(height: AppSpacing.xxl),
 
+        // ── Promises to pay ─────────────────────────────────────────
+        PromisesSection(loan: loan),
+        const SizedBox(height: AppSpacing.xxl),
+
         // ── Quick links ─────────────────────────────────────────────
         Wrap(
           spacing: AppSpacing.sm,
@@ -236,6 +301,20 @@ class _Body extends ConsumerWidget {
               label: const Text('Restructure'),
               onPressed: () => context.push(Routes.loanRestructure(loan.id)),
             ),
+            if (loan.status == 'active' || loan.status == 'overdue') ...[
+              ActionChip(
+                avatar: const Icon(Icons.handshake_outlined, size: 16),
+                label: const Text('Log promise'),
+                onPressed: () => logPromise(context, ref, loan),
+              ),
+              ActionChip(
+                avatar: Icon(Icons.gpp_bad_outlined,
+                    size: 16, color: scheme.error),
+                label: Text('Write off',
+                    style: TextStyle(color: scheme.error)),
+                onPressed: () => confirmWriteOff(context, ref, loan),
+              ),
+            ],
             ActionChip(
               avatar: const Icon(Icons.person_outline, size: 16),
               label: const Text('Borrower'),
@@ -278,6 +357,25 @@ class _Body extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+
+  String _comakerLabel(Loan loan) {
+    final parts = <String>[loan.comakerName ?? ''];
+    if ((loan.comakerRelation ?? '').isNotEmpty) {
+      parts.add('(${loan.comakerRelation})');
+    }
+    if ((loan.comakerPhone ?? '').isNotEmpty) {
+      parts.add('· ${loan.comakerPhone}');
+    }
+    return parts.join(' ');
+  }
+
+  String _collateralLabel(Loan loan) {
+    final base = loan.collateralType ?? '';
+    return loan.collateralValue != null
+        ? '$base · ${Formatters.peso(loan.collateralValue!)}'
+        : base;
   }
 
   Widget _row(BuildContext context, String label, String value,

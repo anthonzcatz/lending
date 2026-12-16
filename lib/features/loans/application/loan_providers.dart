@@ -3,6 +3,7 @@ import 'package:lending_app/core/utils/list_query.dart';
 import 'package:lending_app/core/utils/paginated.dart';
 import 'package:lending_app/features/loans/data/loan_repository.dart';
 import 'package:lending_app/shared/models/loan.dart';
+import 'package:lending_app/shared/models/promise_to_pay.dart';
 
 final loanQueryProvider =
     StateProvider.autoDispose<ListQuery>((ref) => const ListQuery());
@@ -22,6 +23,11 @@ final loanDetailProvider =
 final loanScheduleProvider =
     FutureProvider.autoDispose.family<List<LoanSchedule>, int>((ref, id) {
   return ref.watch(loanRepositoryProvider).schedule(id);
+});
+
+final loanPromisesProvider =
+    FutureProvider.autoDispose.family<List<PromiseToPay>, int>((ref, id) {
+  return ref.watch(loanRepositoryProvider).promises(id);
 });
 
 /// Current page of the loan-product catalog (drives [loanProductsProvider]).

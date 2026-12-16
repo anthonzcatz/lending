@@ -4,6 +4,7 @@ import '../../../core/providers/app_providers.dart';
 import '../../../core/utils/list_query.dart';
 import '../../../core/utils/paginated.dart';
 import '../../../shared/models/loan.dart';
+import '../../../shared/models/promise_to_pay.dart';
 
 final loanRepositoryProvider = Provider<LoanRepository>(
   (ref) => LoanRepository(ref),
@@ -87,6 +88,43 @@ class LoanRepository {
       body: {'amount': amount, 'method': ?method},
     );
     return Loan.fromJson(
+      Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? const {}),
+    );
+  }
+
+  Future<Loan> writeOff(int id, {required String reason}) async {
+    final res = await _ref
+        .read(apiClientProvider)
+        .post('/loans/$id/write-off', body: {'reason': reason});
+    return Loan.fromJson(
+      Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? const {}),
+    );
+  }
+
+  Future<List<PromiseToPay>> promises(int loanId) async {
+    final res =
+        await _ref.read(apiClientProvider).get('/loans/$loanId/promises');
+    return ((res as Map?)?['data'] as List? ?? const [])
+        .map((e) => PromiseToPay.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<PromiseToPay> createPromise(
+    int loanId, {
+    required DateTime promisedDate,
+    double? amount,
+    String? note,
+  }) async {
+    final res = await _ref.read(apiClientProvider).post(
+      '/loans/$loanId/promises',
+      body: {
+        'promised_date':
+            '${promisedDate.year}-${promisedDate.month.toString().padLeft(2, '0')}-${promisedDate.day.toString().padLeft(2, '0')}',
+        'amount': ?amount,
+        if (note != null && note.isNotEmpty) 'note': note,
+      },
+    );
+    return PromiseToPay.fromJson(
       Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? const {}),
     );
   }

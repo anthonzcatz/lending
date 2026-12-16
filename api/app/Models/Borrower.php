@@ -13,7 +13,7 @@ class Borrower extends Model
     protected $fillable = [
         'organization_id', 'branch_id', 'reference_no', 'first_name',
         'middle_name', 'last_name', 'phone', 'email', 'address',
-        'status', 'notes',
+        'status', 'risk_level', 'notes',
     ];
 
     protected $appends = ['active_loans', 'total_outstanding'];

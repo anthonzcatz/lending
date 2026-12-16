@@ -69,6 +69,31 @@ class CollectionController extends Controller
     }
 
     /**
+     * Promise-to-pay list for the collections workflow. Filters:
+     * status=open|kept|broken (default open), due=today|overdue|upcoming.
+     */
+    public function promises(Request $request)
+    {
+        $query = \App\Models\PromiseToPay::query()->with(['loan', 'borrower', 'creator']);
+
+        $status = $request->string('status')->trim()->toString() ?: 'open';
+        if ($status !== 'all') {
+            $query->where('status', $status);
+        }
+
+        $today = now()->toDateString();
+        match ($request->string('due')->trim()->toString()) {
+            'today' => $query->whereDate('promised_date', $today),
+            'overdue' => $query->whereDate('promised_date', '<', $today),
+            'upcoming' => $query->whereDate('promised_date', '>', $today),
+            default => null,
+        };
+
+        return $query->orderBy('promised_date')
+            ->paginate((int) $request->integer('per_page', 20));
+    }
+
+    /**
      * Accounts due for collection (schedule-level rows).
      */
     public function due(Request $request)

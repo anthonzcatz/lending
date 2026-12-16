@@ -38,7 +38,7 @@ class DatabaseSeeder extends Seeder
             'borrowers', 'branches', 'capital_transactions', 'expenses',
             'investors', 'journal_entries', 'accounts', 'loan_products',
             'loan_schedules', 'loans', 'organizations', 'payments', 'penalty_accruals',
-            'profit_distributions', 'settings', 'users', 'notifications',
+            'promise_to_pays', 'profit_distributions', 'settings', 'users', 'notifications',
             'personal_access_tokens',
         ] as $table) {
             DB::table($table)->truncate();
@@ -115,6 +115,29 @@ class DatabaseSeeder extends Seeder
             ]);
         });
 
+        // ── Chart of accounts ────────────────────────────────────────
+        $accounts = collect([
+            ['1000', 'Cash on hand', 'asset', 45000],
+            ['1010', 'Bank — BDO', 'asset', 120000],
+            ['1100', 'Loans receivable', 'asset', 0],
+            ['1200', 'Interest receivable', 'asset', 0],
+            ['2000', 'Investor capital', 'equity', 1000000],
+            ['3000', 'Retained earnings', 'equity', 0],
+            ['4000', 'Interest income', 'income', 0],
+            ['2100', 'Customer overpayments', 'liability', 0],
+            ['4100', 'Penalty income', 'income', 0],
+            ['4200', 'Recovery income', 'income', 0],
+            ['5000', 'Operating expenses', 'expense', 0],
+            ['5100', 'Bad debt expense', 'expense', 0],
+        ])->map(fn ($a) => Account::create([
+            'organization_id' => $org->id,
+            'code' => $a[0], 'name' => $a[1], 'type' => $a[2], 'balance' => $a[3],
+        ]));
+
+        $cashAccount = $accounts->firstWhere('code', '1000');
+        $expenseAccount = $accounts->firstWhere('code', '5000');
+
+
         // ── Loans: mix of active, settled, pending, overdue ─────────
         $loanSeq = 0;
         $makeLoan = function (Borrower $b, LoanProduct $p, float $principal, int $term, string $status, Carbon $createdAt) use ($org, &$loanSeq, $admin) {
@@ -149,6 +172,11 @@ class DatabaseSeeder extends Seeder
             if (in_array($status, ['active', 'settled', 'overdue'])) {
                 app(LoanSchedule::class);
                 $this->seedSchedule($loan, $createdAt, $status === 'settled');
+                $poster = app(\App\Services\AccountingPoster::class);
+                $poster->postDisbursement($loan, $admin->id);
+                if ($status === 'settled') {
+                    $poster->postLegacySettlement($loan, $admin->id);
+                }
             }
             return $loan;
         };
@@ -187,6 +215,44 @@ class DatabaseSeeder extends Seeder
         // Pending applications
         foreach ($borrowers->slice(13, 2) as $i => $b) {
             $makeLoan($b, $products[($i + 1) % 4], 40000, 12, 'pending', now()->subDays(3));
+        }
+
+        // ── Written-off loan demo: long-overdue, never paid ────────
+        // Written off through the real service so journal entries,
+        // blacklist automation, and audit fields are consistent.
+        $woBorrower = $borrowers[12];
+        $woLoan = $makeLoan($woBorrower, $products[2], 30000, 6, 'overdue', now()->subMonths(10));
+        app(\App\Services\WriteOffService::class)->writeOff(
+            $woLoan->fresh(),
+            'Borrower unreachable for 4+ months; skip tracing unsuccessful.',
+            $manager->id,
+        );
+
+        // ── Promise-to-pay demo records ────────────────────────────
+        $overdueLoans = Loan::where('status', 'overdue')->take(2)->get();
+        if ($overdueLoans->isNotEmpty()) {
+            \App\Models\PromiseToPay::create([
+                'organization_id' => $org->id,
+                'loan_id' => $overdueLoans[0]->id,
+                'borrower_id' => $overdueLoans[0]->borrower_id,
+                'promised_date' => now()->addDays(3)->toDateString(),
+                'amount' => 5000,
+                'note' => 'Promised to pay after payday.',
+                'status' => 'open',
+                'created_by' => $collector->id,
+            ]);
+        }
+        if ($overdueLoans->count() > 1) {
+            \App\Models\PromiseToPay::create([
+                'organization_id' => $org->id,
+                'loan_id' => $overdueLoans[1]->id,
+                'borrower_id' => $overdueLoans[1]->borrower_id,
+                'promised_date' => now()->subDays(4)->toDateString(),
+                'amount' => 3500,
+                'note' => 'Said payment was coming via GCash — never arrived.',
+                'status' => 'open',
+                'created_by' => $collector->id,
+            ]);
         }
 
         // ── Investors + capital + distributions ──────────────────────
@@ -237,25 +303,6 @@ class DatabaseSeeder extends Seeder
                 $inv->increment('profit_earned', $amount);
             }
         }
-
-        // ── Chart of accounts ────────────────────────────────────────
-        $accounts = collect([
-            ['1000', 'Cash on hand', 'asset', 45000],
-            ['1010', 'Bank — BDO', 'asset', 120000],
-            ['1100', 'Loans receivable', 'asset', 0],
-            ['1200', 'Interest receivable', 'asset', 0],
-            ['2000', 'Investor capital', 'equity', 1000000],
-            ['3000', 'Retained earnings', 'equity', 0],
-            ['4000', 'Interest income', 'income', 0],
-            ['4100', 'Penalty income', 'income', 0],
-            ['5000', 'Operating expenses', 'expense', 0],
-        ])->map(fn ($a) => Account::create([
-            'organization_id' => $org->id,
-            'code' => $a[0], 'name' => $a[1], 'type' => $a[2], 'balance' => $a[3],
-        ]));
-
-        $cashAccount = $accounts->firstWhere('code', '1000');
-        $expenseAccount = $accounts->firstWhere('code', '5000');
 
         // ── Expenses ─────────────────────────────────────────────────
         $expenseRows = [

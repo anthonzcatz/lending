@@ -54,7 +54,7 @@ class SettingsController extends Controller
         return ['data' => [
             ['name' => 'admin', 'permissions' => ['*']],
             ['name' => 'manager', 'permissions' => [
-                'loans.view', 'loans.create', 'loans.approve', 'loans.restructure',
+                'loans.view', 'loans.create', 'loans.approve', 'loans.restructure', 'loans.writeoff',
                 'borrowers.view', 'borrowers.create', 'borrowers.edit',
                 'payments.view', 'payments.record', 'payments.reverse',
                 'investors.view', 'investors.manage', 'accounting.view',

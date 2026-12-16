@@ -5,6 +5,7 @@ import '../../../core/utils/list_query.dart';
 import '../../../core/utils/paginated.dart';
 import '../../../shared/models/analytics.dart';
 import '../../../shared/models/payment.dart';
+import '../../../shared/models/promise_to_pay.dart';
 
 final collectionRepositoryProvider = Provider<CollectionRepository>(
   (ref) => CollectionRepository(ref),
@@ -41,6 +42,17 @@ class CollectionRepository {
     return Paginated.fromJson(
       Map<String, dynamic>.from(res as Map? ?? const {}),
       (row) => row,
+    );
+  }
+
+  /// Promise-to-pay worklist with status/due filters.
+  Future<Paginated<PromiseToPay>> promises(ListQuery query) async {
+    final res = await _ref
+        .read(apiClientProvider)
+        .get('/collections/promises', query: query.toQuery());
+    return Paginated.fromJson(
+      Map<String, dynamic>.from(res as Map? ?? const {}),
+      PromiseToPay.fromJson,
     );
   }
 

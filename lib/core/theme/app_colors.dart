@@ -120,6 +120,13 @@ abstract final class AppColors {
     'reversed': danger,
     'closed': textSecondary,
     'defaulted': danger,
+    'written_off': textSecondary,
+    'blacklisted': danger,
+    'watch': warning,
+    'normal': success,
+    'open': warning,
+    'kept': success,
+    'broken': danger,
   };
 
   /// Ordered, colorblind-conscious categorical palette for charts.

@@ -10,6 +10,7 @@ import '../../../core/widgets/app_cards.dart';
 import '../../../core/widgets/app_page_scaffold.dart';
 import '../../../core/widgets/app_states.dart';
 import '../../../shared/models/borrower.dart';
+import '../data/borrower_repository.dart';
 import '../../../shared/models/loan.dart';
 import '../application/borrower_providers.dart';
 
@@ -99,7 +100,16 @@ class _Body extends ConsumerWidget {
                   ],
                 ),
               ),
-              AppStatusBadge(status: borrower.status),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  AppStatusBadge(status: borrower.status),
+                  if (borrower.riskLevel != 'normal') ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    AppStatusBadge(status: borrower.riskLevel),
+                  ],
+                ],
+              ),
             ],
           ),
         ),
@@ -126,6 +136,33 @@ class _Body extends ConsumerWidget {
                 emphasize: true,
               ),
               _row(context, 'Client since', Formatters.date(borrower.createdAt)),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 140,
+                      child: Text('Risk level',
+                          style: theme.textTheme.labelMedium),
+                    ),
+                    Expanded(
+                      child: Text(
+                        borrower.riskLevel == 'blacklisted'
+                            ? 'Blacklisted — no new loans'
+                            : borrower.riskLevel == 'watch'
+                                ? 'Watchlist'
+                                : 'Normal',
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () =>
+                          _changeRiskLevel(context, ref, borrower),
+                      child: const Text('Change'),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
@@ -273,5 +310,70 @@ class _LoanRow extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+Future<void> _changeRiskLevel(
+    BuildContext context, WidgetRef ref, Borrower borrower) async {
+  String selected = borrower.riskLevel;
+  final saved = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext, setState) => AlertDialog(
+        title: const Text('Risk level'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (value, label, hint) in [
+              ('normal', 'Normal', 'Good standing'),
+              ('watch', 'Watchlist', 'Monitor closely — loans still allowed'),
+              ('blacklisted', 'Blacklisted', 'New loan applications are blocked'),
+            ])
+              ListTile(
+                leading: Icon(
+                  selected == value
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                  color: selected == value
+                      ? Theme.of(dialogContext).colorScheme.primary
+                      : null,
+                ),
+                title: Text(label),
+                subtitle: Text(hint),
+                onTap: () => setState(() => selected = value),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    ),
+  );
+  if (saved != true) return;
+  try {
+    await ref.read(borrowerRepositoryProvider).update(
+      borrower.id,
+      {'risk_level': selected},
+    );
+    ref.invalidate(borrowerDetailProvider(borrower.id));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Risk level updated')),
+      );
+    }
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    }
   }
 }

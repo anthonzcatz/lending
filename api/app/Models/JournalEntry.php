@@ -13,7 +13,7 @@ class JournalEntry extends Model
     protected $fillable = [
         'organization_id', 'entry_no', 'date', 'description',
         'debit_account_id', 'credit_account_id', 'amount',
-        'status', 'recorded_by',
+        'status', 'recorded_by', 'source_type', 'source_id',
     ];
 
     protected $appends = ['debit_account_name', 'credit_account_name'];

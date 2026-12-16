@@ -53,7 +53,20 @@ class LoanController extends Controller
             'term_months' => ['required', 'integer', 'min:1', 'max:120'],
             'disbursement_date' => ['nullable', 'date'],
             'notes' => ['nullable', 'string'],
+            'comaker_name' => ['nullable', 'string', 'max:255'],
+            'comaker_phone' => ['nullable', 'string', 'max:32'],
+            'comaker_relation' => ['nullable', 'string', 'max:64'],
+            'collateral_type' => ['nullable', 'string', 'max:64'],
+            'collateral_description' => ['nullable', 'string', 'max:1000'],
+            'collateral_value' => ['nullable', 'numeric', 'min:0'],
         ]);
+
+        $borrower = \App\Models\Borrower::findOrFail($data['borrower_id']);
+        abort_if(
+            $borrower->risk_level === 'blacklisted',
+            422,
+            'This borrower is blacklisted. Clear their risk level in the borrower profile before granting a new loan.',
+        );
 
         $product = LoanProduct::findOrFail($data['loan_product_id']);
         $interest = round(
@@ -80,6 +93,12 @@ class LoanController extends Controller
             'term_months' => $data['term_months'],
             'status' => 'pending',
             'notes' => $data['notes'] ?? null,
+            'comaker_name' => $data['comaker_name'] ?? null,
+            'comaker_phone' => $data['comaker_phone'] ?? null,
+            'comaker_relation' => $data['comaker_relation'] ?? null,
+            'collateral_type' => $data['collateral_type'] ?? null,
+            'collateral_description' => $data['collateral_description'] ?? null,
+            'collateral_value' => $data['collateral_value'] ?? null,
         ]);
 
         ActivityLog::record('loan.applied', Loan::class, $loan->id);
@@ -135,6 +154,50 @@ class LoanController extends Controller
             (float) $data['interest_rate'],
             $data['reason'],
         )];
+    }
+
+    public function writeOff(Request $request, Loan $loan)
+    {
+        $this->authorizePermission('loans.writeoff');
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'max:1000'],
+        ]);
+
+        return ['data' => app(\App\Services\WriteOffService::class)->writeOff(
+            $loan, $data['reason'], auth()->id(),
+        )];
+    }
+
+    public function promises(Loan $loan)
+    {
+        return ['data' => $loan->promises()->with('creator')->latest()->get()];
+    }
+
+    public function storePromise(Request $request, Loan $loan)
+    {
+        $data = $request->validate([
+            'promised_date' => ['required', 'date', 'after_or_equal:today'],
+            'amount' => ['nullable', 'numeric', 'min:0'],
+            'note' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $promise = \App\Models\PromiseToPay::create([
+            'organization_id' => $loan->organization_id,
+            'loan_id' => $loan->id,
+            'borrower_id' => $loan->borrower_id,
+            'promised_date' => $data['promised_date'],
+            'amount' => $data['amount'] ?? null,
+            'note' => $data['note'] ?? '',
+            'status' => 'open',
+            'created_by' => auth()->id(),
+        ]);
+
+        ActivityLog::record('promise.created', \App\Models\PromiseToPay::class, $promise->id, [
+            'loan_id' => $loan->id,
+            'promised_date' => $data['promised_date'],
+        ]);
+
+        return response()->json(['data' => $promise], 201);
     }
 
     public function products(Request $request)

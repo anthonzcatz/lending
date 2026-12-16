@@ -40,6 +40,8 @@ class LoanService
 
             $this->generateSchedule($loan);
 
+            app(AccountingPoster::class)->postDisbursement($loan, $approvedBy);
+
             ActivityLog::record('loan.approved', Loan::class, $loan->id);
             return $loan->fresh(['schedules', 'borrower']);
         });

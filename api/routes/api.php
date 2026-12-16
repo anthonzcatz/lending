@@ -57,11 +57,15 @@ Route::prefix('v1')->group(function () {
         Route::get('/loans/{loan}/schedule', [LoanController::class, 'schedule']);
         Route::post('/loans/{loan}/settle', [LoanController::class, 'settle']);
         Route::post('/loans/{loan}/restructure', [LoanController::class, 'restructure']);
+        Route::post('/loans/{loan}/write-off', [LoanController::class, 'writeOff']);
+        Route::get('/loans/{loan}/promises', [LoanController::class, 'promises']);
+        Route::post('/loans/{loan}/promises', [LoanController::class, 'storePromise']);
 
         // Collections
         Route::get('/collections/dashboard', [CollectionController::class, 'dashboard']);
         Route::get('/collections/due', [CollectionController::class, 'due']);
         Route::get('/collections/overdue', [CollectionController::class, 'overdue']);
+        Route::get('/collections/promises', [CollectionController::class, 'promises']);
 
         // Payments
         Route::get('/payments', [PaymentController::class, 'index']);

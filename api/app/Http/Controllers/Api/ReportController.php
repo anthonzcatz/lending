@@ -30,8 +30,83 @@ class ReportController extends Controller
             'investors' => $this->investorsReport($from, $to),
             'financial' => $this->financialReport($from, $to, $branchId),
             'profitability' => $this->profitabilityReport($from, $to),
+            'par' => $this->parReport($branchId),
             default => abort(404, 'Unknown report type.'),
         };
+    }
+
+    /**
+     * Portfolio at Risk — the standard lending-industry health metric.
+     * PAR-X = outstanding principal of loans with any installment
+     * unpaid X+ days past due / total outstanding principal.
+     * Days past due is measured from the oldest unpaid installment.
+     */
+    private function parReport(?int $branchId)
+    {
+        $today = now()->toDateString();
+
+        $loans = Loan::with('borrower')
+            ->whereIn('status', ['active', 'overdue'])
+            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
+            ->get();
+
+        $totalPrincipal = (float) $loans->sum('outstanding_principal');
+
+        $rows = [];
+        $buckets = ['current' => 0.0, '1-30' => 0.0, '31-60' => 0.0, '61-90' => 0.0, '90+' => 0.0];
+        $par30 = 0.0; $par60 = 0.0; $par90 = 0.0;
+
+        foreach ($loans as $loan) {
+            $oldestUnpaid = $loan->schedules()
+                ->whereColumn('amount_paid', '<', 'amount_due')
+                ->whereDate('due_date', '<', $today)
+                ->min('due_date');
+
+            $dpd = $oldestUnpaid
+                ? (int) abs(\Carbon\Carbon::parse($oldestUnpaid)->diffInDays(now()))
+                : 0;
+
+            $bucket = match (true) {
+                $dpd === 0 => 'current',
+                $dpd <= 30 => '1-30',
+                $dpd <= 60 => '31-60',
+                $dpd <= 90 => '61-90',
+                default => '90+',
+            };
+
+            $principal = (float) $loan->outstanding_principal;
+            $buckets[$bucket] += $principal;
+            if ($dpd >= 30) $par30 += $principal;
+            if ($dpd >= 60) $par60 += $principal;
+            if ($dpd >= 90) $par90 += $principal;
+
+            $rows[] = [
+                'loan_no' => $loan->loan_no,
+                'borrower' => $loan->borrower_name,
+                'outstanding_principal' => $principal,
+                'days_past_due' => $dpd,
+                'bucket' => $bucket,
+                'status' => $loan->status,
+            ];
+        }
+
+        usort($rows, fn ($a, $b) => $b['days_past_due'] <=> $a['days_past_due']);
+
+        $pct = fn (float $part) => $totalPrincipal > 0 ? round($part / $totalPrincipal * 100, 2) : 0.0;
+
+        return ['data' => [
+            'summary' => [
+                'Total outstanding principal' => $totalPrincipal,
+                'PAR 30' => $par30,
+                'PAR 30 %' => $pct($par30),
+                'PAR 60' => $par60,
+                'PAR 60 %' => $pct($par60),
+                'PAR 90' => $par90,
+                'PAR 90 %' => $pct($par90),
+            ],
+            'buckets' => collect($buckets)->map(fn ($v, $k) => ['bucket' => $k, 'principal' => round($v, 2)])->values(),
+            'rows' => $rows,
+        ]];
     }
 
     private function loansReport($from, $to, ?int $branchId)

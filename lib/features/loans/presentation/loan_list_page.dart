@@ -74,6 +74,7 @@ class LoanListPage extends ConsumerWidget {
                   'active',
                   'settled',
                   'overdue',
+                  'written_off',
                   'rejected',
                 ],
               ),

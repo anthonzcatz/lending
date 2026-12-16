@@ -179,6 +179,12 @@ class _Body extends StatelessWidget {
               label: 'Payment history',
               onTap: () => context.push(Routes.paymentHistory),
             ),
+            const SizedBox(width: AppSpacing.md),
+            _QuickLink(
+              icon: Icons.handshake_outlined,
+              label: 'Promises',
+              onTap: () => context.push(Routes.promiseList),
+            ),
           ],
         ),
         const SizedBox(height: AppSpacing.xxl),

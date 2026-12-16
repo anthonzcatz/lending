@@ -23,6 +23,7 @@ import '../../features/collections/presentation/collection_dashboard_page.dart';
 import '../../features/collections/presentation/collection_detail_page.dart';
 import '../../features/collections/presentation/collection_list_page.dart';
 import '../../features/collections/presentation/overdue_accounts_page.dart';
+import '../../features/collections/presentation/promise_list_page.dart';
 import '../../features/collections/presentation/payment_allocation_page.dart';
 import '../../features/collections/presentation/payment_history_page.dart';
 import '../../features/collections/presentation/payment_receipt_page.dart';
@@ -51,6 +52,7 @@ import '../../features/loans/presentation/loan_settlement_page.dart';
 import '../../features/more/presentation/more_page.dart';
 import '../../features/more/presentation/notifications_page.dart';
 import '../../features/reports/presentation/report_page.dart';
+import '../../features/reports/presentation/par_report_page.dart';
 import '../../features/reports/presentation/reports_dashboard_page.dart';
 import '../../features/settings/presentation/branch_management_page.dart';
 import '../../features/settings/presentation/config_page.dart';
@@ -276,6 +278,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   builder: (context, state) => const OverdueAccountsPage(),
                 ),
                 GoRoute(
+                  path: 'promises',
+                  builder: (context, state) => const PromiseListPage(),
+                ),
+                GoRoute(
                   path: ':id',
                   builder: (context, state) =>
                       CollectionDetailPage(loanId: _id(state)),
@@ -428,6 +434,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                         type: 'profitability',
                         title: 'Profitability reports',
                       ),
+                    ),
+                    GoRoute(
+                      path: 'par',
+                      builder: (context, state) => const ParReportPage(),
                     ),
                   ],
                 ),

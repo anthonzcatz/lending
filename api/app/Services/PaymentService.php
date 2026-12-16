@@ -54,7 +54,7 @@ class PaymentService
      */
     public function post(Loan $loan, array $data, int $collectorId): Payment
     {
-        abort_unless(in_array($loan->status, ['active', 'overdue']), 422, 'Payments can only be posted to active loans.');
+        abort_unless(in_array($loan->status, ['active', 'overdue', 'written_off']), 422, 'Payments can only be posted to active, overdue, or written-off loans.');
 
         $payment = DB::transaction(function () use ($loan, $data, $collectorId) {
             $amount = (float) $data['amount'];
@@ -109,6 +109,15 @@ class PaymentService
             if ($totalOutstanding <= 0.005) {
                 $loan->update(['status' => 'settled']);
             }
+
+            app(AccountingPoster::class)->postPayment($payment, $loan->fresh(), $collectorId);
+
+            // A payment on or before the promised date keeps the promise.
+            $paidDate = \Carbon\Carbon::parse($payment->paid_at)->toDateString();
+            \App\Models\PromiseToPay::where('loan_id', $loan->id)
+                ->where('status', 'open')
+                ->whereDate('promised_date', '>=', $paidDate)
+                ->update(['status' => 'kept', 'resolved_at' => now()]);
 
             ActivityLog::record('payment.posted', Payment::class, $payment->id, [
                 'loan_id' => $loan->id,
@@ -180,6 +189,8 @@ class PaymentService
                 'reversal_reason' => $reason,
                 'reversed_at' => now(),
             ]);
+
+            app(AccountingPoster::class)->postPaymentReversal($payment, $reason, null);
 
             ActivityLog::record('payment.reversed', Payment::class, $payment->id, [
                 'reason' => $reason,

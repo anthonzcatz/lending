@@ -39,9 +39,15 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
 
   final _formKey = GlobalKey<FormState>();
   final _amount = TextEditingController();
+  final _comakerName = TextEditingController();
+  final _comakerPhone = TextEditingController();
+  final _comakerRelation = TextEditingController();
+  final _collateralDescription = TextEditingController();
+  final _collateralValue = TextEditingController();
 
   Borrower? _borrower;
   int? _productId;
+  String? _collateralType;
   int? _term;
   DateTime? _disbursementDate;
 
@@ -82,6 +88,11 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
   @override
   void dispose() {
     _amount.dispose();
+    _comakerName.dispose();
+    _comakerPhone.dispose();
+    _comakerRelation.dispose();
+    _collateralDescription.dispose();
+    _collateralValue.dispose();
     super.dispose();
   }
 
@@ -108,6 +119,17 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
         if (_disbursementDate != null)
           'disbursement_date':
               DateFormat('yyyy-MM-dd').format(_disbursementDate!),
+        if (_comakerName.text.trim().isNotEmpty)
+          'comaker_name': _comakerName.text.trim(),
+        if (_comakerPhone.text.trim().isNotEmpty)
+          'comaker_phone': _comakerPhone.text.trim(),
+        if (_comakerRelation.text.trim().isNotEmpty)
+          'comaker_relation': _comakerRelation.text.trim(),
+        if (_collateralType != null) 'collateral_type': _collateralType,
+        if (_collateralDescription.text.trim().isNotEmpty)
+          'collateral_description': _collateralDescription.text.trim(),
+        if (double.tryParse(_collateralValue.text.trim()) != null)
+          'collateral_value': double.parse(_collateralValue.text.trim()),
       });
       _dirty = false;
       ref.invalidate(loanListProvider);
@@ -192,6 +214,35 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
                 validator: (v) =>
                     v == null ? 'Borrower is required' : null,
               ),
+              if (_borrower != null && _borrower!.riskLevel != 'normal') ...[
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .errorContainer
+                        .withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.warning_amber_rounded,
+                          size: 18,
+                          color: Theme.of(context).colorScheme.error),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          _borrower!.riskLevel == 'blacklisted'
+                              ? 'This borrower is blacklisted — the application will be rejected unless their risk level is cleared first.'
+                              : 'This borrower is on the watchlist. Review their history before proceeding.',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+              ],
               const SizedBox(height: AppSpacing.lg),
               AppDropdown<LoanProduct>(
                 label: 'Product',
@@ -268,6 +319,79 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
                   _disbursementDate = d;
                   _dirty = true;
                 }),
+              ),
+              const SizedBox(height: AppSpacing.xxl),
+              Text(
+                'Co-maker (optional)',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              AppTextField(
+                label: 'Co-maker name',
+                controller: _comakerName,
+                hint: 'Full name',
+                prefixIcon: Icons.person_outline,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: AppTextField(
+                      label: 'Phone',
+                      controller: _comakerPhone,
+                      hint: '09xx xxx xxxx',
+                      keyboardType: TextInputType.phone,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: AppTextField(
+                      label: 'Relation',
+                      controller: _comakerRelation,
+                      hint: 'e.g. Spouse',
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.xxl),
+              Text(
+                'Collateral (optional)',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              AppDropdown<String>(
+                label: 'Collateral type',
+                value: _collateralType,
+                hint: 'Select type',
+                items: const [
+                  DropdownMenuItem(value: 'real_estate', child: Text('Real estate')),
+                  DropdownMenuItem(value: 'vehicle', child: Text('Vehicle')),
+                  DropdownMenuItem(value: 'appliance', child: Text('Appliance/gadget')),
+                  DropdownMenuItem(value: 'jewelry', child: Text('Jewelry')),
+                  DropdownMenuItem(value: 'atm_card', child: Text('ATM card')),
+                  DropdownMenuItem(value: 'other', child: Text('Other')),
+                ],
+                onChanged: (v) => setState(() {
+                  _collateralType = v;
+                  _dirty = true;
+                }),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              AppTextField(
+                label: 'Description',
+                controller: _collateralDescription,
+                hint: 'e.g. 2022 Honda Click, plate 1234XY',
+                maxLines: 2,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              AppTextField(
+                label: 'Estimated value',
+                controller: _collateralValue,
+                hint: '0.00',
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                prefixIcon: Icons.payments_outlined,
               ),
               const SizedBox(height: AppSpacing.xxl),
               AppPrimaryButton(

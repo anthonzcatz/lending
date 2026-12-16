@@ -1,0 +1,234 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Account;
+use App\Models\JournalEntry;
+use App\Models\Loan;
+use App\Models\Payment;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Automated double-entry posting for loan operations (cash basis).
+ *
+ * Every hook runs inside the caller's DB transaction, so a journal
+ * entry can never exist for an operation that rolled back. Entries
+ * carry source_type/source_id so reversals can find and invert them.
+ *
+ * Cash-basis model: interest and penalty income are recognized when
+ * collected, not accrued. Loans receivable therefore tracks principal
+ * only, and write-offs expense the outstanding principal — uncollected
+ * interest/penalty simply never enters the books.
+ */
+class AccountingPoster
+{
+    /**
+     * Standard chart-of-accounts codes auto-provisioned per org, so
+     * databases seeded before this feature still work.
+     */
+    private const STANDARD_ACCOUNTS = [
+        '1000' => ['Cash on hand', 'asset'],
+        '1100' => ['Loans receivable', 'asset'],
+        '2100' => ['Customer overpayments', 'liability'],
+        '4000' => ['Interest income', 'income'],
+        '4100' => ['Penalty income', 'income'],
+        '4200' => ['Recovery income', 'income'],
+        '5100' => ['Bad debt expense', 'expense'],
+    ];
+
+    /** Disbursement: Dr Loans receivable / Cr Cash (principal). */
+    public function postDisbursement(Loan $loan, ?int $byUserId = null): void
+    {
+        $this->post(
+            (int) $loan->organization_id,
+            "Loan disbursement {$loan->loan_no}",
+            [['1100', '1000', (float) $loan->principal]],
+            Loan::class,
+            $loan->id,
+            'disbursement',
+            $byUserId,
+            $loan->disbursed_at ? (string) $loan->disbursed_at : null,
+        );
+    }
+
+    /**
+     * Payment collection: Dr Cash / Cr receivable+income legs.
+     * Written-off loans credit recovery income for the full amount
+     * instead — their receivable was already expensed.
+     */
+    public function postPayment(Payment $payment, Loan $loan, ?int $byUserId = null): void
+    {
+        $amount = (float) $payment->amount;
+        if ($loan->status === 'written_off' || $loan->written_off_at !== null) {
+            $legs = [['1000', '4200', $amount]];
+        } else {
+            $legs = [];
+            $legs[] = ['1000', '1100', (float) $payment->principal_paid];
+            $legs[] = ['1000', '4000', (float) $payment->interest_paid];
+            $legs[] = ['1000', '4100', (float) $payment->penalty_paid];
+            $excess = (float) ($payment->excess_amount ?? 0);
+            if ($excess > 0) {
+                // Overpayment is a liability until applied or refunded.
+                $legs[] = ['1000', '2100', $excess];
+            }
+        }
+        $this->post(
+            (int) $payment->organization_id,
+            "Payment {$payment->receipt_no} — loan {$loan->loan_no}",
+            $legs,
+            Payment::class,
+            $payment->id,
+            'payment',
+            $byUserId,
+        );
+    }
+
+    /** Reversal: invert every entry originally posted for the payment. */
+    public function postPaymentReversal(Payment $payment, string $reason, ?int $byUserId = null): void
+    {
+        $originals = JournalEntry::withoutGlobalScopes()
+            ->where('organization_id', $payment->organization_id)
+            ->where('source_type', Payment::class)
+            ->where('source_id', $payment->id)
+            ->where('status', 'posted')
+            ->get();
+
+        foreach ($originals as $entry) {
+            $reversal = JournalEntry::create([
+                'organization_id' => $entry->organization_id,
+                'entry_no' => $this->nextEntryNo((int) $entry->organization_id),
+                'date' => now()->toDateString(),
+                'description' => "Reversal of {$entry->description}. Reason: {$reason}",
+                'debit_account_id' => $entry->credit_account_id,
+                'credit_account_id' => $entry->debit_account_id,
+                'amount' => $entry->amount,
+                'status' => 'posted',
+                'recorded_by' => $byUserId,
+                'source_type' => Payment::class,
+                'source_id' => $payment->id,
+            ]);
+            $this->applyToBalances($reversal);
+            $entry->update(['status' => 'reversed']);
+        }
+    }
+
+    /** Write-off: Dr Bad debt expense / Cr Loans receivable (principal). */
+    public function postWriteOff(Loan $loan, ?int $byUserId = null): void
+    {
+        $this->post(
+            (int) $loan->organization_id,
+            "Write-off loan {$loan->loan_no}",
+            [['5100', '1100', (float) $loan->outstanding_principal]],
+            Loan::class,
+            $loan->id,
+            'writeoff',
+            $byUserId,
+        );
+    }
+
+    /**
+     * Historical settlement for pre-system or seeded loans whose
+     * payments predate automation: credits receivable + interest
+     * income so the ledger stays coherent. Not used in production
+     * flows — real payments post their own entries.
+     */
+    public function postLegacySettlement(Loan $loan, ?int $byUserId = null): void
+    {
+        $legs = [
+            ['1000', '1100', (float) $loan->principal],
+            ['1000', '4000', (float) $loan->interest_amount],
+        ];
+        $this->post(
+            (int) $loan->organization_id,
+            "Legacy settlement {$loan->loan_no}",
+            $legs,
+            Loan::class,
+            $loan->id,
+            'legacy-settlement',
+            $byUserId,
+            $loan->disbursed_at ? (string) $loan->disbursed_at : null,
+        );
+    }
+
+    /**
+     * Create one journal entry per non-zero leg and update account
+     * balances. Skips zero-amount legs so books stay clean.
+     */
+    private function post(
+        int $orgId,
+        string $description,
+        array $legs,
+        string $sourceType,
+        int $sourceId,
+        string $tag,
+        ?int $byUserId,
+        ?string $date = null,
+    ): void {
+        foreach ($legs as [$debitCode, $creditCode, $amount]) {
+            $amount = round((float) $amount, 2);
+            if ($amount <= 0.004) {
+                continue;
+            }
+            $entry = JournalEntry::create([
+                'organization_id' => $orgId,
+                'entry_no' => $this->nextEntryNo($orgId),
+                'date' => $date ?? now()->toDateString(),
+                'description' => "{$description} [{$tag}]",
+                'debit_account_id' => $this->account($orgId, $debitCode)->id,
+                'credit_account_id' => $this->account($orgId, $creditCode)->id,
+                'amount' => $amount,
+                'status' => 'posted',
+                'recorded_by' => $byUserId,
+                'source_type' => $sourceType,
+                'source_id' => $sourceId,
+            ]);
+            $this->applyToBalances($entry);
+        }
+    }
+
+    /**
+     * Debit increases asset/expense accounts and decreases the rest;
+     * credit does the opposite.
+     */
+    private function applyToBalances(JournalEntry $entry): void
+    {
+        $debit = Account::withoutGlobalScopes()->find($entry->debit_account_id);
+        $credit = Account::withoutGlobalScopes()->find($entry->credit_account_id);
+        if ($debit) {
+            $sign = in_array($debit->type, ['asset', 'expense']) ? 1 : -1;
+            $debit->update(['balance' => round($debit->balance + $sign * $entry->amount, 2)]);
+        }
+        if ($credit) {
+            $sign = in_array($credit->type, ['asset', 'expense']) ? -1 : 1;
+            $credit->update(['balance' => round($credit->balance + $sign * $entry->amount, 2)]);
+        }
+    }
+
+    private function account(int $orgId, string $code): Account
+    {
+        $account = Account::withoutGlobalScopes()
+            ->where('organization_id', $orgId)
+            ->where('code', $code)
+            ->first();
+        if ($account) {
+            return $account;
+        }
+        [$name, $type] = self::STANDARD_ACCOUNTS[$code];
+        return Account::create([
+            'organization_id' => $orgId,
+            'code' => $code,
+            'name' => $name,
+            'type' => $type,
+            'balance' => 0,
+        ]);
+    }
+
+    private function nextEntryNo(int $orgId): string
+    {
+        $count = JournalEntry::withoutGlobalScopes()
+            ->where('organization_id', $orgId)
+            ->lockForUpdate()
+            ->count() + 1;
+        return sprintf('JE-%06d', $count);
+    }
+}

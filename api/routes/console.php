@@ -87,6 +87,37 @@ Schedule::call(function () {
     });
 })->dailyAt('07:00')->name('notifications:due-digest');
 
+// Mark open promises whose promised date passed as broken, then
+// notify each org once per day about newly broken promises.
+Schedule::call(function () {
+    $today = now()->toDateString();
+    $broken = \App\Models\PromiseToPay::withoutGlobalScopes()
+        ->where('status', 'open')
+        ->whereDate('promised_date', '<', $today)
+        ->get();
+
+    foreach ($broken->groupBy('organization_id') as $orgId => $promises) {
+        \App\Models\PromiseToPay::withoutGlobalScopes()
+            ->whereIn('id', $promises->pluck('id'))
+            ->update(['status' => 'broken', 'resolved_at' => now()]);
+
+        $notifier = app(\App\Services\OpsNotifier::class);
+        if (! $notifier->alreadySentToday('promise_broken', (int) $orgId)) {
+            $notifier->notifyOrg(
+                (int) $orgId,
+                'promise_broken',
+                'Broken promises to pay',
+                sprintf(
+                    '%d promise%s to pay passed without payment. Follow up in collections.',
+                    $promises->count(),
+                    $promises->count() === 1 ? '' : 's',
+                ),
+                extra: ['date' => $today],
+            );
+        }
+    }
+})->dailyAt('07:10')->name('promises:mark-broken');
+
 // Prune read notifications older than 90 days.
 Schedule::call(function () {
     \Illuminate\Support\Facades\DB::table('notifications')

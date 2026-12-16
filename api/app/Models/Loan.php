@@ -17,6 +17,9 @@ class Loan extends Model
         'interest_amount', 'total_payable', 'outstanding_principal',
         'outstanding_interest', 'outstanding_penalty', 'term_months',
         'status', 'disbursed_at', 'maturity_date', 'approved_by', 'notes',
+        'written_off_at', 'write_off_reason', 'written_off_by',
+        'comaker_name', 'comaker_phone', 'comaker_relation',
+        'collateral_type', 'collateral_description', 'collateral_value',
     ];
 
     protected $appends = ['borrower_name', 'product_name', 'next_due_date', 'next_due_amount', 'branch_name'];
@@ -34,6 +37,8 @@ class Loan extends Model
             'outstanding_principal' => 'float',
             'outstanding_interest' => 'float',
             'outstanding_penalty' => 'float',
+            'written_off_at' => 'datetime',
+            'collateral_value' => 'float',
         ];
     }
 
@@ -60,6 +65,11 @@ class Loan extends Model
     public function payments(): HasMany
     {
         return $this->hasMany(Payment::class);
+    }
+
+    public function promises(): HasMany
+    {
+        return $this->hasMany(PromiseToPay::class);
     }
 
     public function getBorrowerNameAttribute(): string

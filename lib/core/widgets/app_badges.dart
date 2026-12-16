@@ -26,6 +26,13 @@ class AppStatusBadge extends StatelessWidget {
         'rejected': Color(0xFFE08A8A),
         'reversed': Color(0xFFE08A8A),
         'defaulted': Color(0xFFE08A8A),
+        'written_off': Color(0xFF9E9E9E),
+        'blacklisted': Color(0xFFE08A8A),
+        'watch': Color(0xFFE3B55B),
+        'normal': Color(0xFF6FCF9F),
+        'open': Color(0xFFE3B55B),
+        'kept': Color(0xFF6FCF9F),
+        'broken': Color(0xFFE08A8A),
       };
       return darkMap[status.toLowerCase()] ?? AppColors.darkTextSecondary;
     }

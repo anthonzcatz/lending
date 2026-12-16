@@ -79,6 +79,7 @@ class BorrowerController extends Controller
             'email' => ['nullable', 'email', 'max:160'],
             'address' => ['nullable', 'string', 'max:255'],
             'status' => ['sometimes', 'in:active,inactive,blacklisted'],
+            'risk_level' => ['sometimes', 'in:normal,watch,blacklisted'],
             'notes' => ['nullable', 'string'],
         ]);
 

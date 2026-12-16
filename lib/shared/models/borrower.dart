@@ -9,6 +9,7 @@ class Borrower {
     this.email,
     this.address,
     this.status = 'active',
+    this.riskLevel = 'normal',
     this.notes,
     this.activeLoans = 0,
     this.totalOutstanding = 0,
@@ -25,6 +26,7 @@ class Borrower {
         email: json['email'] as String?,
         address: json['address'] as String?,
         status: json['status'] as String? ?? 'active',
+        riskLevel: json['risk_level'] as String? ?? 'normal',
         notes: json['notes'] as String?,
         activeLoans: (json['active_loans_count'] as num?)?.toInt() ??
             (json['active_loans'] as num?)?.toInt() ??
@@ -44,6 +46,7 @@ class Borrower {
   final String? email;
   final String? address;
   final String status;
+  final String riskLevel;
   final String? notes;
   final int activeLoans;
   final double totalOutstanding;

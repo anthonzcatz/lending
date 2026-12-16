@@ -5,6 +5,7 @@ import 'package:lending_app/core/utils/paginated.dart';
 import 'package:lending_app/features/collections/data/collection_repository.dart';
 import 'package:lending_app/shared/models/analytics.dart';
 import 'package:lending_app/shared/models/payment.dart';
+import 'package:lending_app/shared/models/promise_to_pay.dart';
 
 final collectionQueryProvider =
     StateProvider.autoDispose<ListQuery>((ref) => const ListQuery());
@@ -13,6 +14,9 @@ final overdueQueryProvider =
     StateProvider.autoDispose<ListQuery>((ref) => const ListQuery());
 
 final paymentQueryProvider =
+    StateProvider.autoDispose<ListQuery>((ref) => const ListQuery());
+
+final promiseQueryProvider =
     StateProvider.autoDispose<ListQuery>((ref) => const ListQuery());
 
 final collectionDashboardProvider =
@@ -44,4 +48,11 @@ final paymentHistoryProvider =
 final paymentDetailProvider =
     FutureProvider.autoDispose.family<Payment, int>((ref, id) {
   return ref.watch(collectionRepositoryProvider).payment(id);
+});
+
+final promiseListProvider =
+    FutureProvider.autoDispose<Paginated<PromiseToPay>>((ref) {
+  return ref
+      .watch(collectionRepositoryProvider)
+      .promises(ref.watch(promiseQueryProvider));
 });

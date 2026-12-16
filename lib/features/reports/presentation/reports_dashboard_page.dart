@@ -41,6 +41,12 @@ class ReportsDashboardPage extends StatelessWidget {
       description: 'Margins and profit by product and branch',
       route: Routes.profitabilityReports,
     ),
+    (
+      icon: Icons.shield_outlined,
+      title: 'Portfolio at Risk',
+      description: 'PAR 30/60/90 ratios and aging breakdown',
+      route: Routes.parReports,
+    ),
   ];
 
   @override

@@ -58,6 +58,14 @@ class Loan {
     this.nextDueDate,
     this.nextDueAmount = 0,
     this.branchName,
+    this.writtenOffAt,
+    this.writeOffReason,
+    this.comakerName,
+    this.comakerPhone,
+    this.comakerRelation,
+    this.collateralType,
+    this.collateralDescription,
+    this.collateralValue,
   });
 
   factory Loan.fromJson(Map<String, dynamic> json) => Loan(
@@ -90,6 +98,15 @@ class Loan {
             ?.toLocal(),
         nextDueAmount: (json['next_due_amount'] as num?)?.toDouble() ?? 0,
         branchName: json['branch_name'] as String?,
+        writtenOffAt: DateTime.tryParse(json['written_off_at'] as String? ?? '')
+            ?.toLocal(),
+        writeOffReason: json['write_off_reason'] as String?,
+        comakerName: json['comaker_name'] as String?,
+        comakerPhone: json['comaker_phone'] as String?,
+        comakerRelation: json['comaker_relation'] as String?,
+        collateralType: json['collateral_type'] as String?,
+        collateralDescription: json['collateral_description'] as String?,
+        collateralValue: (json['collateral_value'] as num?)?.toDouble(),
       );
 
   final int id;
@@ -111,6 +128,14 @@ class Loan {
   final DateTime? nextDueDate;
   final double nextDueAmount;
   final String? branchName;
+  final DateTime? writtenOffAt;
+  final String? writeOffReason;
+  final String? comakerName;
+  final String? comakerPhone;
+  final String? comakerRelation;
+  final String? collateralType;
+  final String? collateralDescription;
+  final double? collateralValue;
 
   double get outstandingTotal =>
       outstandingPrincipal + outstandingInterest + outstandingPenalty;

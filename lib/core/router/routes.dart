@@ -39,6 +39,7 @@ abstract final class Routes {
   static const paymentAllocation = '/collections/payment-allocation';
   static const paymentHistory = '/collections/payments';
   static const overdueAccounts = '/collections/overdue';
+  static const promiseList = '/collections/promises';
   static String collectionDetail(int id) => '/collections/$id';
   static String paymentReceipt(int id) => '/collections/payments/$id/receipt';
   static String paymentReversal(int id) =>
@@ -73,6 +74,7 @@ abstract final class Routes {
   static const investorReports = '/more/reports/investors';
   static const financialReports = '/more/reports/financial';
   static const profitabilityReports = '/more/reports/profitability';
+  static const parReports = '/more/reports/par';
 
   static const notifications = '/more/notifications';
 
