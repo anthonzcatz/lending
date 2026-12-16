@@ -32,6 +32,8 @@ class AccountingController extends Controller
 
     public function storeJournalEntry(Request $request)
     {
+        $this->authorizeAccountingManage($request);
+
         $data = $request->validate([
             'date' => ['required', 'date'],
             'description' => ['required', 'string', 'max:255'],

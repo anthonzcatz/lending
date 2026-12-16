@@ -33,6 +33,8 @@ class ExpenseController extends Controller
 
     public function store(Request $request)
     {
+        $this->authorizeExpensesManage($request);
+
         $data = $request->validate([
             'category' => ['required', 'string', 'max:48'],
             'amount' => ['required', 'numeric', 'min:0.01'],
@@ -67,6 +69,8 @@ class ExpenseController extends Controller
      */
     public function void(Request $request, Expense $expense)
     {
+        $this->authorizeExpensesManage($request);
+
         $data = $request->validate([
             'reason' => ['required', 'string', 'min:3', 'max:255'],
         ]);
@@ -84,5 +88,14 @@ class ExpenseController extends Controller
         });
 
         return ['data' => $expense->fresh()];
+    }
+
+    private function authorizeExpensesManage(Request $request): void
+    {
+        $permissions = $request->user()->resolvedPermissions();
+        abort_unless(
+            in_array('*', $permissions) || in_array('expenses.manage', $permissions),
+            403,
+        );
     }
 }

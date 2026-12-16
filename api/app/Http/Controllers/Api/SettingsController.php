@@ -123,6 +123,12 @@ class SettingsController extends Controller
 
     public function users(Request $request)
     {
+        $permissions = $request->user()->resolvedPermissions();
+        abort_unless(
+            in_array('*', $permissions) || in_array('users.manage', $permissions),
+            403,
+        );
+
         $query = User::where('organization_id', $request->user()->organization_id);
         if ($search = $request->string('search')->trim()->toString()) {
             $query->where(function ($q) use ($search) {
