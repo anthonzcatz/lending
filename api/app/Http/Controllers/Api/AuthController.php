@@ -31,6 +31,17 @@ class AuthController extends Controller
             ]);
         }
 
+        if ($user->disabled_at !== null) {
+            ActivityLog::record('auth.login_failed', 'user', $user->id, [
+                'email' => $data['email'],
+                'reason' => 'account_disabled',
+            ], $user->organization_id, $user->id);
+
+            throw ValidationException::withMessages([
+                'email' => ['This account has been disabled. Contact your administrator.'],
+            ]);
+        }
+
         ActivityLog::record('auth.login', 'user', $user->id, [
             'device_name' => $data['device_name'] ?? 'flutter-app',
         ], $user->organization_id, $user->id);

@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\ProfitDistributionController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\SettingsController;
+use App\Http\Controllers\Api\UserManagementController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -77,7 +78,9 @@ Route::prefix('v1')->group(function () {
 
         // Investors + profit sharing
         Route::get('/investors', [InvestorController::class, 'index']);
+        Route::post('/investors', [InvestorController::class, 'store']);
         Route::get('/investors/{investor}', [InvestorController::class, 'show']);
+        Route::put('/investors/{investor}', [InvestorController::class, 'update']);
         Route::get('/investors/{investor}/capital', [InvestorController::class, 'capital']);
         Route::post('/investors/{investor}/capital', [InvestorController::class, 'transact']);
         Route::get('/investors/{investor}/statement', [InvestorController::class, 'statement']);
@@ -92,6 +95,8 @@ Route::prefix('v1')->group(function () {
         Route::get('/accounting/accounts/{account}/ledger', [AccountingController::class, 'ledger']);
         Route::get('/accounting/cash-position', [AccountingController::class, 'cashPosition']);
         Route::get('/accounting/bank-accounts', [AccountingController::class, 'bankAccounts']);
+        Route::post('/accounting/bank-accounts', [AccountingController::class, 'storeBankAccount']);
+        Route::put('/accounting/bank-accounts/{bank_account}', [AccountingController::class, 'updateBankAccount']);
         Route::get('/accounting/bank-accounts/{bank_account}/reconciliation', [AccountingController::class, 'reconciliation']);
 
         // Expenses
@@ -111,6 +116,10 @@ Route::prefix('v1')->group(function () {
         Route::get('/settings/config/{section}', [SettingsController::class, 'configuration']);
         Route::put('/settings/config/{section}', [SettingsController::class, 'saveConfiguration']);
         Route::get('/users', [SettingsController::class, 'users']);
+        Route::post('/users', [UserManagementController::class, 'store']);
+        Route::put('/users/{user}', [UserManagementController::class, 'update']);
+        Route::post('/users/{user}/disabled', [UserManagementController::class, 'setDisabled']);
+        Route::post('/users/{user}/reset-password', [UserManagementController::class, 'resetPassword']);
         Route::get('/roles', [SettingsController::class, 'roles']);
 
         // Audit trail

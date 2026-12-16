@@ -96,6 +96,25 @@ class AccountingRepository {
         .toList();
   }
 
+  Future<BankAccount> createBankAccount(Map<String, dynamic> body) async {
+    final res = await _ref
+        .read(apiClientProvider)
+        .post('/accounting/bank-accounts', body: body);
+    return BankAccount.fromJson(
+      Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? const {}),
+    );
+  }
+
+  Future<BankAccount> updateBankAccount(
+      int id, Map<String, dynamic> body) async {
+    final res = await _ref
+        .read(apiClientProvider)
+        .put('/accounting/bank-accounts/$id', body: body);
+    return BankAccount.fromJson(
+      Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? const {}),
+    );
+  }
+
   Future<Map<String, dynamic>> cashPosition() async {
     final res =
         await _ref.read(apiClientProvider).get('/accounting/cash-position');

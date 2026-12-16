@@ -13,7 +13,7 @@ use Laravel\Sanctum\HasApiTokens;
 
 #[Fillable([
     'organization_id', 'branch_id', 'name', 'email',
-    'password', 'role', 'permissions',
+    'password', 'role', 'permissions', 'disabled_at',
 ])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
@@ -35,13 +35,14 @@ class User extends Authenticatable
      * Permissions granted to the user's role. Admin gets '*'.
      * Custom grants in the permissions JSON column extend these.
      */
-    public function resolvedPermissions(): array
+    /**
+     * Canonical permission map per role — single source of truth for
+     * both resolution and the roles directory endpoint.
+     */
+    public static function rolePermissions(): array
     {
-        $custom = $this->permissions ?? [];
-        if ($this->role === 'admin') {
-            return ['*'];
-        }
-        $roleMap = [
+        return [
+            'admin' => ['*'],
             'manager' => [
                 'loans.view', 'loans.create', 'loans.approve', 'loans.restructure', 'loans.writeoff', 'audit.view',
                 'borrowers.view', 'borrowers.create', 'borrowers.edit',
@@ -58,6 +59,15 @@ class User extends Authenticatable
                 'loans.view', 'borrowers.view', 'payments.view',
             ],
         ];
+    }
+
+    public function resolvedPermissions(): array
+    {
+        $custom = $this->permissions ?? [];
+        if ($this->role === 'admin') {
+            return ['*'];
+        }
+        $roleMap = static::rolePermissions();
         return array_values(array_unique(array_merge(
             $roleMap[$this->role] ?? $roleMap['staff'],
             $custom,

@@ -8,6 +8,7 @@ import 'package:lending_app/core/utils/formatters.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
 import 'package:lending_app/features/accounting/application/accounting_providers.dart';
+import 'package:lending_app/features/accounting/presentation/bank_account_form_dialog.dart';
 import 'package:lending_app/shared/models/accounting.dart';
 
 /// BankAccountsPage — configured bank accounts with masked numbers,
@@ -24,6 +25,17 @@ class BankAccountsPage extends ConsumerWidget {
     return AppPageScaffold(
       title: 'Bank accounts',
       maxWidth: 860,
+      floatingAction: FloatingActionButton.extended(
+        onPressed: () async {
+          final created = await showDialog<bool>(
+            context: context,
+            builder: (_) => const BankAccountFormDialog(),
+          );
+          if (created == true) ref.invalidate(bankAccountsProvider);
+        },
+        icon: const Icon(Icons.add_outlined, size: 20),
+        label: const Text('New account'),
+      ),
       onRefresh: () async {
         ref.invalidate(bankAccountsProvider);
         await ref.read(bankAccountsProvider.future);
@@ -39,7 +51,7 @@ class BankAccountsPage extends ConsumerWidget {
             ? const AppEmptyState(
                 title: 'No bank accounts',
                 message:
-                    'Bank accounts are configured through the API.',
+                    'Add your first bank account with the button below.',
                 icon: Icons.account_balance_outlined,
                 height: 300,
               )
@@ -52,7 +64,19 @@ class BankAccountsPage extends ConsumerWidget {
                 child: Column(
                   children: [
                     for (var i = 0; i < list.length; i++) ...[
-                      _BankAccountTile(account: list[i]),
+                      _BankAccountTile(
+                        account: list[i],
+                        onEdit: () async {
+                          final changed = await showDialog<bool>(
+                            context: context,
+                            builder: (_) =>
+                                BankAccountFormDialog(account: list[i]),
+                          );
+                          if (changed == true) {
+                            ref.invalidate(bankAccountsProvider);
+                          }
+                        },
+                      ),
                       if (i < list.length - 1) const Divider(height: 1),
                     ],
                   ],
@@ -64,9 +88,10 @@ class BankAccountsPage extends ConsumerWidget {
 }
 
 class _BankAccountTile extends StatelessWidget {
-  const _BankAccountTile({required this.account});
+  const _BankAccountTile({required this.account, this.onEdit});
 
   final BankAccount account;
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -125,8 +150,23 @@ class _BankAccountTile extends StatelessWidget {
                   Formatters.peso(account.balance),
                   style: theme.textTheme.titleSmall,
                 ),
-                Icon(Icons.chevron_right,
-                    size: 18, color: scheme.onSurfaceVariant),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (onEdit != null)
+                      InkWell(
+                        onTap: onEdit,
+                        borderRadius: BorderRadius.circular(12),
+                        child: Padding(
+                          padding: const EdgeInsets.all(2),
+                          child: Icon(Icons.edit_outlined,
+                              size: 16, color: scheme.onSurfaceVariant),
+                        ),
+                      ),
+                    Icon(Icons.chevron_right,
+                        size: 18, color: scheme.onSurfaceVariant),
+                  ],
+                ),
               ],
             ),
           ],

@@ -11,6 +11,7 @@ import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_pagination.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
 import 'package:lending_app/features/investors/application/investor_providers.dart';
+import 'package:lending_app/features/investors/presentation/investor_form_dialog.dart';
 import 'package:lending_app/shared/models/investor.dart';
 
 /// InvestorDetailPage — header, contact + capital summary, capital
@@ -24,9 +25,27 @@ class InvestorDetailPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final detail = ref.watch(investorDetailProvider(investorId));
+    final investor = detail.valueOrNull;
     return AppPageScaffold(
       title: 'Investor',
       maxWidth: 860,
+      actions: [
+        if (investor != null)
+          IconButton(
+            tooltip: 'Edit investor',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () async {
+              final changed = await showDialog<bool>(
+                context: context,
+                builder: (_) => InvestorFormDialog(investor: investor),
+              );
+              if (changed == true) {
+                ref.invalidate(investorDetailProvider(investorId));
+                ref.invalidate(investorListProvider);
+              }
+            },
+          ),
+      ],
       onRefresh: () async {
         ref.invalidate(investorDetailProvider(investorId));
         ref.invalidate(capitalHistoryProvider(investorId));

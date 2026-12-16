@@ -97,6 +97,54 @@ class AccountingController extends Controller
         return ['data' => BankAccount::orderBy('bank_name')->get()];
     }
 
+    public function storeBankAccount(Request $request)
+    {
+        $this->authorizeAccountingManage($request);
+
+        $data = $request->validate([
+            'bank_name' => ['required', 'string', 'max:120'],
+            'account_name' => ['required', 'string', 'max:120'],
+            'account_no' => ['required', 'string', 'max:60'],
+        ]);
+
+        $account = BankAccount::create([...$data, 'balance' => 0]);
+
+        ActivityLog::record('bank_account.created', 'bank_account', $account->id, [
+            'bank_name' => $account->bank_name,
+            'account_name' => $account->account_name,
+        ]);
+
+        return response()->json(['data' => $account], 201);
+    }
+
+    public function updateBankAccount(Request $request, BankAccount $bankAccount)
+    {
+        $this->authorizeAccountingManage($request);
+
+        $data = $request->validate([
+            'bank_name' => ['sometimes', 'string', 'max:120'],
+            'account_name' => ['sometimes', 'string', 'max:120'],
+            'account_no' => ['sometimes', 'string', 'max:60'],
+        ]);
+
+        $bankAccount->update($data);
+
+        ActivityLog::record('bank_account.updated', 'bank_account', $bankAccount->id, [
+            'changes' => ActivityLog::diff($bankAccount) ?: null,
+        ]);
+
+        return ['data' => $bankAccount->fresh()];
+    }
+
+    private function authorizeAccountingManage(Request $request): void
+    {
+        $permissions = $request->user()->resolvedPermissions();
+        abort_unless(
+            in_array('*', $permissions) || in_array('accounting.manage', $permissions),
+            403,
+        );
+    }
+
     /**
      * Cash position: cash on hand + bank totals + receivable/payables.
      */

@@ -23,6 +23,23 @@ class InvestorRepository {
     );
   }
 
+  Future<Investor> createInvestor(Map<String, dynamic> body) async {
+    final res =
+        await _ref.read(apiClientProvider).post('/investors', body: body);
+    return Investor.fromJson(
+      Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? const {}),
+    );
+  }
+
+  Future<Investor> updateInvestor(int id, Map<String, dynamic> body) async {
+    final res = await _ref
+        .read(apiClientProvider)
+        .put('/investors/$id', body: body);
+    return Investor.fromJson(
+      Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? const {}),
+    );
+  }
+
   Future<Investor> detail(int id) async {
     final res = await _ref.read(apiClientProvider).get('/investors/$id');
     return Investor.fromJson(

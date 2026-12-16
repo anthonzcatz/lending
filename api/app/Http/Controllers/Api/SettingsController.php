@@ -29,7 +29,7 @@ class SettingsController extends Controller
 
     public function users(Request $request)
     {
-        $query = User::query();
+        $query = User::where('organization_id', $request->user()->organization_id);
         if ($search = $request->string('search')->trim()->toString()) {
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
@@ -43,6 +43,8 @@ class SettingsController extends Controller
                 'name' => $u->name,
                 'email' => $u->email,
                 'role' => $u->role,
+                'branch_id' => $u->branch_id,
+                'disabled' => $u->disabled_at !== null,
                 'permissions' => $u->resolvedPermissions(),
             ]);
     }
@@ -52,24 +54,12 @@ class SettingsController extends Controller
      */
     public function roles()
     {
-        return ['data' => [
-            ['name' => 'admin', 'permissions' => ['*']],
-            ['name' => 'manager', 'permissions' => [
-                'loans.view', 'loans.create', 'loans.approve', 'loans.restructure', 'loans.writeoff',
-                'borrowers.view', 'borrowers.create', 'borrowers.edit',
-                'payments.view', 'payments.record', 'payments.reverse',
-                'investors.view', 'investors.manage', 'accounting.view',
-                'accounting.manage', 'reports.view', 'settings.manage',
-                'users.manage', 'expenses.manage',
-            ]],
-            ['name' => 'collector', 'permissions' => [
-                'loans.view', 'borrowers.view', 'payments.view',
-                'payments.record', 'collections.view',
-            ]],
-            ['name' => 'staff', 'permissions' => [
-                'loans.view', 'borrowers.view', 'payments.view',
-            ]],
-        ]];
+        return ['data' => collect(User::rolePermissions())
+            ->map(fn ($permissions, $name) => [
+                'name' => $name,
+                'permissions' => $permissions,
+            ])
+            ->values()];
     }
 
     public function configuration(Request $request, string $section)

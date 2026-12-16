@@ -6,6 +6,7 @@ class AppUser {
     required this.role,
     this.branchId,
     this.permissions = const [],
+    this.disabled = false,
   });
 
   factory AppUser.fromJson(Map<String, dynamic> json) => AppUser(
@@ -18,6 +19,7 @@ class AppUser {
                 ?.map((e) => e.toString())
                 .toList() ??
             const [],
+        disabled: json['disabled'] as bool? ?? false,
       );
 
   final int id;
@@ -26,6 +28,7 @@ class AppUser {
   final String role;
   final int? branchId;
   final List<String> permissions;
+  final bool disabled;
 
   bool get isAdmin => role == 'admin';
   bool get isManager => role == 'manager' || isAdmin;

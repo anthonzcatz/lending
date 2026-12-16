@@ -12,6 +12,7 @@ import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_pagination.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
 import 'package:lending_app/features/settings/data/settings_repository.dart';
+import 'package:lending_app/features/settings/presentation/user_form_dialogs.dart';
 import 'package:lending_app/shared/models/user.dart';
 
 final _userQueryProvider =
@@ -36,6 +37,17 @@ class UserManagementPage extends ConsumerWidget {
     return AppPageScaffold(
       title: 'Users',
       maxWidth: AppDimensions.contentMaxWidth,
+      floatingAction: FloatingActionButton.extended(
+        onPressed: () async {
+          final created = await showDialog<bool>(
+            context: context,
+            builder: (_) => const UserFormDialog(),
+          );
+          if (created == true) ref.invalidate(_usersProvider);
+        },
+        icon: const Icon(Icons.person_add_outlined, size: 20),
+        label: const Text('New user'),
+      ),
       onRefresh: () async {
         ref.invalidate(_usersProvider);
         await ref.read(_usersProvider.future);
@@ -77,7 +89,17 @@ class UserManagementPage extends ConsumerWidget {
                         child: Column(
                           children: [
                             for (var i = 0; i < page.items.length; i++) ...[
-                              _UserTile(user: page.items[i]),
+                              _UserTile(
+                                user: page.items[i],
+                                onTap: () async {
+                                  final changed = await showModalBottomSheet<bool>(
+                                    context: context,
+                                    showDragHandle: true,
+                                    builder: (_) => UserActionsSheet(user: page.items[i]),
+                                  );
+                                  if (changed == true) ref.invalidate(_usersProvider);
+                                },
+                              ),
                               if (i < page.items.length - 1)
                                 const Divider(height: 1),
                             ],
@@ -103,9 +125,10 @@ class UserManagementPage extends ConsumerWidget {
 }
 
 class _UserTile extends StatelessWidget {
-  const _UserTile({required this.user});
+  const _UserTile({required this.user, this.onTap});
 
   final AppUser user;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -120,13 +143,15 @@ class _UserTile extends StatelessWidget {
         ? '?'
         : parts.take(2).map((p) => p[0].toUpperCase()).join();
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.lg,
-        vertical: AppSpacing.md,
-      ),
-      child: Row(
-        children: [
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.lg,
+          vertical: AppSpacing.md,
+        ),
+        child: Row(
+          children: [
           CircleAvatar(
             radius: 20,
             backgroundColor: scheme.primaryContainer,
@@ -146,7 +171,11 @@ class _UserTile extends StatelessWidget {
               children: [
                 Text(
                   user.name,
-                  style: theme.textTheme.titleSmall,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: user.disabled ? scheme.onSurfaceVariant : null,
+                    decoration:
+                        user.disabled ? TextDecoration.lineThrough : null,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -159,12 +188,26 @@ class _UserTile extends StatelessWidget {
               ],
             ),
           ),
-          AppStatusBadge(
-            status: user.role,
-            label: Formatters.titleCase(user.role),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              AppStatusBadge(
+                status: user.disabled ? 'inactive' : user.role,
+                label: user.disabled
+                    ? 'Disabled'
+                    : Formatters.titleCase(user.role),
+              ),
+              if (user.disabled) ...[
+                const SizedBox(height: 2),
+                Icon(Icons.block_outlined,
+                    size: 14, color: scheme.error),
+              ],
+            ],
           ),
         ],
+        ),
       ),
     );
   }
 }
+

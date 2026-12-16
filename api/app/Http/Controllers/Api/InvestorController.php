@@ -32,6 +32,62 @@ class InvestorController extends Controller
         return ['data' => $investor];
     }
 
+    public function store(Request $request)
+    {
+        $this->authorizeManage($request);
+
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'email' => ['nullable', 'email', 'max:160'],
+            'phone' => ['nullable', 'string', 'max:32'],
+        ]);
+
+        $investor = Investor::create([
+            'name' => $data['name'],
+            'email' => $data['email'] ?? null,
+            'phone' => $data['phone'] ?? null,
+            'status' => 'active',
+            'total_capital' => 0,
+            'share_percent' => 0,
+            'profit_earned' => 0,
+        ]);
+
+        ActivityLog::record('investor.created', 'investor', $investor->id, [
+            'name' => $investor->name,
+        ]);
+
+        return response()->json(['data' => $investor], 201);
+    }
+
+    public function update(Request $request, Investor $investor)
+    {
+        $this->authorizeManage($request);
+
+        $data = $request->validate([
+            'name' => ['sometimes', 'string', 'max:120'],
+            'email' => ['nullable', 'email', 'max:160'],
+            'phone' => ['nullable', 'string', 'max:32'],
+            'status' => ['sometimes', 'in:active,inactive'],
+        ]);
+
+        $investor->update($data);
+
+        ActivityLog::record('investor.updated', 'investor', $investor->id, [
+            'changes' => ActivityLog::diff($investor) ?: null,
+        ]);
+
+        return ['data' => $investor->fresh()];
+    }
+
+    private function authorizeManage(Request $request): void
+    {
+        $permissions = $request->user()->resolvedPermissions();
+        abort_unless(
+            in_array('*', $permissions) || in_array('investors.manage', $permissions),
+            403,
+        );
+    }
+
     public function capital(Request $request, Investor $investor)
     {
         return $investor->capitalTransactions()

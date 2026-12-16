@@ -38,6 +38,33 @@ class SettingsRepository {
     );
   }
 
+  Future<AppUser> createUser(Map<String, dynamic> body) async {
+    final res = await _ref.read(apiClientProvider).post('/users', body: body);
+    return AppUser.fromJson(
+      Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? const {}),
+    );
+  }
+
+  Future<AppUser> updateUser(int id, Map<String, dynamic> body) async {
+    final res =
+        await _ref.read(apiClientProvider).put('/users/$id', body: body);
+    return AppUser.fromJson(
+      Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? const {}),
+    );
+  }
+
+  Future<void> setUserDisabled(int id, bool disabled) async {
+    await _ref
+        .read(apiClientProvider)
+        .post('/users/$id/disabled', body: {'disabled': disabled});
+  }
+
+  Future<void> resetUserPassword(int id, String password) async {
+    await _ref
+        .read(apiClientProvider)
+        .post('/users/$id/reset-password', body: {'password': password});
+  }
+
   Future<List<Map<String, dynamic>>> roles() async {
     final res = await _ref.read(apiClientProvider).get('/roles');
     return ((res as Map?)?['data'] as List? ?? res as List? ?? const [])

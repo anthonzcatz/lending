@@ -13,6 +13,7 @@ import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_pagination.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
 import 'package:lending_app/features/investors/application/investor_providers.dart';
+import 'package:lending_app/features/investors/presentation/investor_form_dialog.dart';
 import 'package:lending_app/shared/models/investor.dart';
 
 /// InvestorListPage — search (debounced), status filter, pagination,
@@ -30,6 +31,17 @@ class InvestorListPage extends ConsumerWidget {
     return AppPageScaffold(
       title: 'Investors',
       maxWidth: 900,
+      floatingAction: FloatingActionButton.extended(
+        onPressed: () async {
+          final created = await showDialog<bool>(
+            context: context,
+            builder: (_) => const InvestorFormDialog(),
+          );
+          if (created == true) ref.invalidate(investorListProvider);
+        },
+        icon: const Icon(Icons.person_add_outlined, size: 20),
+        label: const Text('New investor'),
+      ),
       onRefresh: () async {
         ref.invalidate(investorListProvider);
         await ref.read(investorListProvider.future);
@@ -71,7 +83,7 @@ class InvestorListPage extends ConsumerWidget {
                 ? AppEmptyState(
                     title: 'No investors found',
                     message: query.search.isEmpty
-                        ? 'Investor accounts are managed by the API.'
+                        ? 'Add your first investor with the button below.'
                         : 'No investors match "${query.search}".',
                     icon: Icons.pie_chart_outline,
                     height: 300,
