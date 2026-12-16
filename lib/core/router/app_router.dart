@@ -104,8 +104,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         case AuthStatus.authenticated:
           if (onLogin) return Routes.home;
           final user = auth.user;
+          // Temp passwords (seeded accounts, admin resets, new users)
+          // must be replaced before the app is usable — any navigation
+          // elsewhere bounces back to the security settings page.
+          if (user != null &&
+              user.mustChangePassword &&
+              path != Routes.securitySettings) {
+            return Routes.securitySettings;
+          }
+          // Managing your own password is role-agnostic, so the security
+          // page stays reachable for collectors even though the rest of
+          // settings is manager-only.
           if (user != null &&
               !user.isManager &&
+              path != Routes.securitySettings &&
               _managerOnlyPrefixes.any((p) => path.startsWith(p))) {
             return Routes.home;
           }

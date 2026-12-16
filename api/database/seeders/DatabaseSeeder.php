@@ -61,6 +61,7 @@ class DatabaseSeeder extends Seeder
             'name' => 'Admin User',
             'email' => 'admin@lending.test',
             'password' => Hash::make('password123'),
+            'must_change_password' => true,
             'role' => 'admin',
         ]);
         $manager = User::create([
@@ -69,6 +70,7 @@ class DatabaseSeeder extends Seeder
             'name' => 'Maria Santos',
             'email' => 'manager@lending.test',
             'password' => Hash::make('password123'),
+            'must_change_password' => true,
             'role' => 'manager',
         ]);
         $collector = User::create([
@@ -77,6 +79,7 @@ class DatabaseSeeder extends Seeder
             'name' => 'Juan dela Cruz',
             'email' => 'collector@lending.test',
             'password' => Hash::make('password123'),
+            'must_change_password' => true,
             'role' => 'collector',
         ]);
 

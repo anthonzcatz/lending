@@ -54,10 +54,17 @@ class _SecuritySettingsPageState
       _current.clear();
       _newPassword.clear();
       _confirm.clear();
+      // Refresh the session user — a cleared must-change flag releases
+      // the router guard that locked navigation to this page.
+      await ref.read(authControllerProvider.notifier).restore();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Password updated')),
         );
+        if (ref.read(authControllerProvider).user?.mustChangePassword ==
+            false) {
+          context.go(Routes.home);
+        }
       }
     } on ApiException catch (e) {
       if (mounted) {
@@ -79,6 +86,8 @@ class _SecuritySettingsPageState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final forced =
+        ref.watch(authControllerProvider).user?.mustChangePassword ?? false;
 
     return AppPageScaffold(
       title: 'Security',
@@ -86,6 +95,35 @@ class _SecuritySettingsPageState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (forced) ...[
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              decoration: BoxDecoration(
+                color: scheme.errorContainer.withValues(alpha: 0.5),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: scheme.error.withValues(alpha: 0.4),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.shield_outlined, size: 20, color: scheme.error),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Text(
+                      'For your security, set a new password before '
+                      'continuing. You are using a temporary password.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onErrorContainer,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xl),
+          ],
           Text('Change password', style: theme.textTheme.titleLarge),
           const SizedBox(height: AppSpacing.lg),
           Form(

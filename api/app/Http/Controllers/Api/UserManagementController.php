@@ -31,6 +31,7 @@ class UserManagementController extends Controller
             'password' => Hash::make($data['password']),
             'role' => $data['role'],
             'branch_id' => $data['branch_id'] ?? null,
+            'must_change_password' => true,
         ]);
 
         ActivityLog::record('user.created', 'user', $user->id, [
@@ -109,7 +110,10 @@ class UserManagementController extends Controller
             'password' => ['required', 'string', 'min:8'],
         ]);
 
-        $user->update(['password' => Hash::make($data['password'])]);
+        $user->update([
+            'password' => $data['password'],
+            'must_change_password' => true,
+        ]);
         // Force re-login everywhere with the new password.
         $user->tokens()->delete();
 

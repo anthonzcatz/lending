@@ -82,7 +82,10 @@ class AuthController extends Controller
             ]);
         }
 
-        $user->update(['password' => $data['password']]);
+        $user->update([
+            'password' => $data['password'],
+            'must_change_password' => false,
+        ]);
         $user->tokens()->where('id', '!=', $user->currentAccessToken()?->id)->delete();
 
         ActivityLog::record('auth.password_changed', 'user', $user->id);
@@ -99,6 +102,7 @@ class AuthController extends Controller
             'role' => $user->role,
             'branch_id' => $user->branch_id,
             'permissions' => $user->resolvedPermissions(),
+            'must_change_password' => (bool) $user->must_change_password,
         ];
     }
 }
