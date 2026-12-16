@@ -24,6 +24,12 @@ class ApiClient {
   String? _bearerToken;
   void setToken(String? token) => _bearerToken = token;
 
+  /// Fired when the server rejects the session token (revoked, expired,
+  /// or the account was disabled). The auth layer uses this to drop back
+  /// to signed-out state instead of dead-ending every page on error
+  /// screens. Only fires for requests that carried a token.
+  void Function()? onUnauthorized;
+
   Uri _uri(String path, [Map<String, dynamic>? query]) {
     final q = query?.map(
       (key, value) => MapEntry(key, value?.toString() ?? ''),
@@ -164,6 +170,10 @@ class ApiClient {
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return body;
+    }
+
+    if (response.statusCode == 401 && _bearerToken != null) {
+      onUnauthorized?.call();
     }
 
     String message = 'Unexpected server error (${response.statusCode}).';

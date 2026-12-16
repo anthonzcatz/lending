@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/providers/app_providers.dart';
 import '../../../shared/models/user.dart';
 import '../data/auth_repository.dart';
 
@@ -22,6 +23,18 @@ final authControllerProvider =
 class AuthController extends Notifier<AuthState> {
   @override
   AuthState build() {
+    // Session invalidation mid-flight (token revoked, password reset by
+    // an admin, account disabled, or logout on another device) surfaces
+    // as a 401 on the next API call — drop straight back to signed-out
+    // so the router returns to login instead of dead-ending every page
+    // on error screens.
+    ref.read(apiClientProvider).onUnauthorized = () {
+      if (state.status != AuthStatus.authenticated) return;
+      final storage = ref.read(tokenStorageProvider);
+      storage.clear();
+      ref.read(apiClientProvider).setToken(null);
+      state = const AuthState(status: AuthStatus.unauthenticated);
+    };
     Future.microtask(restore);
     return const AuthState();
   }
