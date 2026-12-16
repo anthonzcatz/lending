@@ -7,6 +7,7 @@ import 'package:lending_app/core/widgets/app_badges.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
 import 'package:lending_app/features/accounting/application/accounting_providers.dart';
+import 'package:lending_app/features/accounting/data/accounting_repository.dart';
 
 /// ExpenseDetailPage — read-only view of a recorded expense.
 class ExpenseDetailPage extends ConsumerWidget {
@@ -33,7 +34,10 @@ class ExpenseDetailPage extends ConsumerWidget {
           onRetry: () =>
               ref.invalidate(expenseDetailProvider(expenseId)),
         ),
-        data: (expense) => Container(
+        data: (expense) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
           padding: const EdgeInsets.all(AppSpacing.lg),
           decoration: BoxDecoration(
             color: scheme.surface,
@@ -107,6 +111,36 @@ class ExpenseDetailPage extends ConsumerWidget {
               ),
             ],
           ),
+            ),
+            if (expense.status == 'posted') ...[
+              const SizedBox(height: AppSpacing.lg),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: scheme.error,
+                  side: BorderSide(color: scheme.error.withValues(alpha: 0.5)),
+                ),
+                onPressed: () async {
+                  final voided = await showDialog<bool>(
+                    context: context,
+                    builder: (_) => _VoidExpenseDialog(expenseId: expense.id),
+                  );
+                  if (voided == true) {
+                    ref.invalidate(expenseDetailProvider(expenseId));
+                    ref.invalidate(expenseListProvider);
+                  }
+                },
+                icon: const Icon(Icons.cancel_outlined, size: 18),
+                label: const Text('Void expense'),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                'Voiding returns the amount to cash through a reversing '
+                'journal entry. The record stays for audit.',
+                style: theme.textTheme.bodySmall,
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ],
         ),
       ),
     );
@@ -134,6 +168,104 @@ class ExpenseDetailPage extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Reason-required void confirmation — the reason lands in the
+/// reversing journal entry's description and the audit log.
+class _VoidExpenseDialog extends ConsumerStatefulWidget {
+  const _VoidExpenseDialog({required this.expenseId});
+
+  final int expenseId;
+
+  @override
+  ConsumerState<_VoidExpenseDialog> createState() =>
+      _VoidExpenseDialogState();
+}
+
+class _VoidExpenseDialogState extends ConsumerState<_VoidExpenseDialog> {
+  final _reason = TextEditingController();
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  Future<void> _void() async {
+    if (_reason.text.trim().length < 3) {
+      setState(() => _error = 'A short reason is required.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ref
+          .read(accountingRepositoryProvider)
+          .voidExpense(widget.expenseId, _reason.text.trim());
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      setState(() {
+        _saving = false;
+        _error = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: const Text('Void expense'),
+      content: SizedBox(
+        width: 360,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'The amount returns to cash and the expense drops out of '
+              'all totals. This cannot be undone.',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            TextField(
+              controller: _reason,
+              decoration: const InputDecoration(
+                labelText: 'Reason',
+                hintText: 'e.g. Duplicate entry',
+              ),
+              autofocus: true,
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                _error!,
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: theme.colorScheme.error),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: theme.colorScheme.error,
+          ),
+          onPressed: _saving ? null : _void,
+          child: Text(_saving ? 'Voiding…' : 'Void'),
+        ),
+      ],
     );
   }
 }

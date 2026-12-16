@@ -88,6 +88,15 @@ class AccountingRepository {
     );
   }
 
+  Future<Expense> voidExpense(int id, String reason) async {
+    final res = await _ref
+        .read(apiClientProvider)
+        .post('/expenses/$id/void', body: {'reason': reason});
+    return Expense.fromJson(
+      Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? const {}),
+    );
+  }
+
   Future<List<BankAccount>> bankAccounts() async {
     final res =
         await _ref.read(apiClientProvider).get('/accounting/bank-accounts');

@@ -114,6 +114,35 @@ class AccountingPoster
         }
     }
 
+    /** Reversal: invert every entry originally posted for the expense. */
+    public function postExpenseReversal(\App\Models\Expense $expense, string $reason, ?int $byUserId = null): void
+    {
+        $originals = JournalEntry::withoutGlobalScopes()
+            ->where('organization_id', $expense->organization_id)
+            ->where('source_type', \App\Models\Expense::class)
+            ->where('source_id', $expense->id)
+            ->where('status', 'posted')
+            ->get();
+
+        foreach ($originals as $entry) {
+            $reversal = JournalEntry::create([
+                'organization_id' => $entry->organization_id,
+                'entry_no' => $this->nextEntryNo((int) $entry->organization_id),
+                'date' => now()->toDateString(),
+                'description' => "Reversal of {$entry->description}. Reason: {$reason}",
+                'debit_account_id' => $entry->credit_account_id,
+                'credit_account_id' => $entry->debit_account_id,
+                'amount' => $entry->amount,
+                'status' => 'posted',
+                'recorded_by' => $byUserId,
+                'source_type' => \App\Models\Expense::class,
+                'source_id' => $expense->id,
+            ]);
+            $this->applyToBalances($reversal);
+            $entry->update(['status' => 'reversed']);
+        }
+    }
+
     /** Write-off: Dr Bad debt expense / Cr Loans receivable (principal). */
     public function postWriteOff(Loan $loan, ?int $byUserId = null): void
     {

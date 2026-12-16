@@ -181,8 +181,12 @@ class _ExpenseTile extends StatelessWidget {
                   Row(
                     children: [
                       AppStatusBadge(
-                        status: expense.category,
-                        label: Formatters.titleCase(expense.category),
+                        status: expense.status == 'voided'
+                            ? 'voided'
+                            : expense.category,
+                        label: expense.status == 'voided'
+                            ? 'Voided'
+                            : Formatters.titleCase(expense.category),
                       ),
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(
@@ -201,7 +205,14 @@ class _ExpenseTile extends StatelessWidget {
             const SizedBox(width: AppSpacing.md),
             Text(
               Formatters.peso(expense.amount),
-              style: theme.textTheme.titleSmall,
+              style: theme.textTheme.titleSmall?.copyWith(
+                decoration: expense.status == 'voided'
+                    ? TextDecoration.lineThrough
+                    : null,
+                color: expense.status == 'voided'
+                    ? scheme.onSurfaceVariant
+                    : null,
+              ),
             ),
             Icon(Icons.chevron_right,
                 size: 18, color: scheme.onSurfaceVariant),

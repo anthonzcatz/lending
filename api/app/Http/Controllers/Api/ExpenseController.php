@@ -58,4 +58,31 @@ class ExpenseController extends Controller
 
         return response()->json(['data' => $expense], 201);
     }
+
+    /**
+     * Void an expense — the amount returns to cash through an inverting
+     * journal entry, so the audit trail keeps both the mistake and its
+     * correction. Voided expenses drop out of every total because
+     * reporting queries filter on status = posted.
+     */
+    public function void(Request $request, Expense $expense)
+    {
+        $data = $request->validate([
+            'reason' => ['required', 'string', 'min:3', 'max:255'],
+        ]);
+
+        abort_if($expense->status === 'voided', 422, 'Expense is already voided.');
+
+        \Illuminate\Support\Facades\DB::transaction(function () use ($expense, $data) {
+            $expense->update(['status' => 'voided']);
+            app(\App\Services\AccountingPoster::class)
+                ->postExpenseReversal($expense, $data['reason'], auth()->id());
+            ActivityLog::record('expense.voided', 'expense', $expense->id, [
+                'amount' => $expense->amount,
+                'reason' => $data['reason'],
+            ]);
+        });
+
+        return ['data' => $expense->fresh()];
+    }
 }

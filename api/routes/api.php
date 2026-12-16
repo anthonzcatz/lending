@@ -103,6 +103,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/expenses', [ExpenseController::class, 'index']);
         Route::post('/expenses', [ExpenseController::class, 'store']);
         Route::get('/expenses/{expense}', [ExpenseController::class, 'show']);
+        Route::post('/expenses/{expense}/void', [ExpenseController::class, 'void']);
 
         // Analytics + reports
         Route::get('/analytics/dashboard', [AnalyticsController::class, 'dashboard']);

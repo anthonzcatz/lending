@@ -25,6 +25,18 @@ class Account {
   final bool isActive;
 }
 
+/// The API eager-loads account relations as nested objects in some
+/// endpoints and plain strings in others — normalize both shapes.
+String _accountName(dynamic value) {
+  if (value is Map) {
+    final code = value['code']?.toString() ?? '';
+    final name = value['name']?.toString() ?? '';
+    if (code.isNotEmpty && name.isNotEmpty) return '$code · $name';
+    return name.isNotEmpty ? name : code;
+  }
+  return value as String? ?? '';
+}
+
 class JournalEntry {
   const JournalEntry({
     required this.id,
@@ -43,8 +55,8 @@ class JournalEntry {
         date: DateTime.tryParse(json['date'] as String? ?? '')?.toLocal() ??
             DateTime(1970),
         description: json['description'] as String? ?? '',
-        debitAccount: json['debit_account'] as String? ?? '',
-        creditAccount: json['credit_account'] as String? ?? '',
+        debitAccount: _accountName(json['debit_account']),
+        creditAccount: _accountName(json['credit_account']),
         amount: (json['amount'] as num?)?.toDouble() ?? 0,
         status: json['status'] as String? ?? 'posted',
       );
@@ -80,7 +92,7 @@ class Expense {
         description: json['description'] as String? ?? '',
         vendor: json['vendor'] as String?,
         status: json['status'] as String? ?? 'posted',
-        recordedBy: json['recorded_by'] as String? ?? '',
+        recordedBy: json['recorded_by_name'] as String? ?? '',
       );
 
   final int id;

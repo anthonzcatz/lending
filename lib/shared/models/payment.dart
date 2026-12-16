@@ -28,7 +28,7 @@ class Payment {
         penaltyPaid: (json['penalty_paid'] as num?)?.toDouble() ?? 0,
         method: json['method'] as String? ?? 'cash',
         status: json['status'] as String? ?? 'posted',
-        collectedBy: json['collected_by'] as String? ?? '',
+        collectedBy: json['collected_by_name'] as String? ?? '',
         paidAt:
             DateTime.tryParse(json['paid_at'] as String? ?? '')?.toLocal(),
         notes: json['notes'] as String?,

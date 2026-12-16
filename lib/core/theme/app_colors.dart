@@ -121,6 +121,7 @@ abstract final class AppColors {
     'closed': textSecondary,
     'defaulted': danger,
     'written_off': textSecondary,
+        'voided': textSecondary,
     'blacklisted': danger,
     'watch': warning,
     'normal': success,
