@@ -21,6 +21,49 @@ class SettingsRepository {
     );
   }
 
+  Future<Branch> createBranch(String name, {bool isMain = false}) async {
+    final res = await _ref.read(apiClientProvider).post(
+      '/branches',
+      body: {'name': name, 'is_main': isMain},
+    );
+    return Branch.fromJson(
+      Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? const {}),
+    );
+  }
+
+  Future<Branch> updateBranch(
+    int id, {
+    String? name,
+    bool? isMain,
+  }) async {
+    final res = await _ref.read(apiClientProvider).put(
+      '/branches/$id',
+      body: {
+        'name': ?name,
+        'is_main': ?isMain,
+      },
+    );
+    return Branch.fromJson(
+      Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? const {}),
+    );
+  }
+
+  Future<OrganizationSettings> updateOrganization({
+    String? name,
+    String? timezone,
+  }) async {
+    final res = await _ref.read(apiClientProvider).put(
+      '/settings/organization',
+      body: {
+        'name': ?name,
+        'timezone': ?timezone,
+      },
+    );
+    return OrganizationSettings.fromJson(
+      Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? const {}),
+    );
+  }
+
   Future<List<Branch>> branches() async {
     final res = await _ref.read(apiClientProvider).get('/branches');
     return ((res as Map?)?['data'] as List? ?? res as List? ?? const [])

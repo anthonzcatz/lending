@@ -7,6 +7,7 @@ import 'package:lending_app/core/widgets/app_badges.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
 import 'package:lending_app/features/settings/data/settings_repository.dart';
+import 'package:lending_app/features/settings/presentation/branch_form_dialog.dart';
 import 'package:lending_app/shared/models/organization.dart';
 
 final _branchesProvider = FutureProvider.autoDispose<List<Branch>>((ref) {
@@ -26,6 +27,17 @@ class BranchManagementPage extends ConsumerWidget {
     return AppPageScaffold(
       title: 'Branches',
       maxWidth: AppDimensions.contentMaxWidth,
+      floatingAction: FloatingActionButton.extended(
+        onPressed: () async {
+          final created = await showDialog<bool>(
+            context: context,
+            builder: (_) => const BranchFormDialog(),
+          );
+          if (created == true) ref.invalidate(_branchesProvider);
+        },
+        icon: const Icon(Icons.add_outlined, size: 20),
+        label: const Text('New branch'),
+      ),
       onRefresh: () async {
         ref.invalidate(_branchesProvider);
         await ref.read(_branchesProvider.future);
@@ -40,7 +52,7 @@ class BranchManagementPage extends ConsumerWidget {
         data: (items) => items.isEmpty
             ? const AppEmptyState(
                 title: 'No branches',
-                message: 'Branches are created from the admin console.',
+                message: 'Add your first branch with the button below.',
                 icon: Icons.store_outlined,
                 height: 300,
               )
@@ -53,7 +65,18 @@ class BranchManagementPage extends ConsumerWidget {
                 child: Column(
                   children: [
                     for (var i = 0; i < items.length; i++) ...[
-                      _BranchTile(branch: items[i]),
+                      _BranchTile(
+                        branch: items[i],
+                        onEdit: () async {
+                          final changed = await showDialog<bool>(
+                            context: context,
+                            builder: (_) => BranchFormDialog(branch: items[i]),
+                          );
+                          if (changed == true) {
+                            ref.invalidate(_branchesProvider);
+                          }
+                        },
+                      ),
                       if (i < items.length - 1) const Divider(height: 1),
                     ],
                   ],
@@ -65,20 +88,23 @@ class BranchManagementPage extends ConsumerWidget {
 }
 
 class _BranchTile extends StatelessWidget {
-  const _BranchTile({required this.branch});
+  const _BranchTile({required this.branch, this.onEdit});
 
   final Branch branch;
+  final VoidCallback? onEdit;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.lg,
-        vertical: AppSpacing.md,
-      ),
-      child: Row(
+    return InkWell(
+      onTap: onEdit,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.lg,
+          vertical: AppSpacing.md,
+        ),
+        child: Row(
         children: [
           Container(
             width: 36,
@@ -112,8 +138,12 @@ class _BranchTile extends StatelessWidget {
             ),
           ),
           if (branch.isMain)
-            const AppStatusBadge(status: 'active', label: 'Main'),
+            const AppStatusBadge(status: 'active', label: 'Main')
+          else if (onEdit != null)
+            Icon(Icons.edit_outlined,
+                size: 16, color: scheme.onSurfaceVariant),
         ],
+        ),
       ),
     );
   }

@@ -13,9 +13,9 @@ final _organizationProvider =
   return ref.watch(settingsRepositoryProvider).organization();
 });
 
-/// OrganizationSettingsPage — read-only organization profile.
-/// Changes go through support (spec: tenant details are managed
-/// server-side).
+/// OrganizationSettingsPage — organization profile with editable
+/// name/timezone. Currency is display-only: the ledger is
+/// peso-denominated throughout.
 class OrganizationSettingsPage extends ConsumerWidget {
   const OrganizationSettingsPage({super.key});
 
@@ -100,6 +100,23 @@ class OrganizationSettingsPage extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: AppSpacing.xxl),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () async {
+                  final changed = await showDialog<bool>(
+                    context: context,
+                    builder: (_) => _OrganizationEditDialog(org: org),
+                  );
+                  if (changed == true) {
+                    ref.invalidate(_organizationProvider);
+                  }
+                },
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text('Edit details'),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -111,7 +128,7 @@ class OrganizationSettingsPage extends ConsumerWidget {
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
-                    'Contact support to change organization details.',
+                    'Currency is fixed to Philippine peso across the workspace.',
                     style: theme.textTheme.bodySmall,
                   ),
                 ),
@@ -142,6 +159,112 @@ class OrganizationSettingsPage extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+
+/// Edit dialog for organization identity — name and timezone. Currency
+/// is intentionally excluded: amounts are peso-denominated throughout
+/// the ledger, so the label is informational only.
+class _OrganizationEditDialog extends ConsumerStatefulWidget {
+  const _OrganizationEditDialog({required this.org});
+
+  final OrganizationSettings org;
+
+  @override
+  ConsumerState<_OrganizationEditDialog> createState() =>
+      _OrganizationEditDialogState();
+}
+
+class _OrganizationEditDialogState
+    extends ConsumerState<_OrganizationEditDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _name =
+      TextEditingController(text: widget.org.name);
+  late final TextEditingController _timezone =
+      TextEditingController(text: widget.org.timezone);
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _timezone.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await ref.read(settingsRepositoryProvider).updateOrganization(
+            name: _name.text.trim(),
+            timezone: _timezone.text.trim(),
+          );
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (e) {
+      setState(() {
+        _saving = false;
+        _error = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return AlertDialog(
+      title: const Text('Edit organization'),
+      content: SizedBox(
+        width: 360,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _name,
+                decoration: const InputDecoration(labelText: 'Business name'),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Required' : null,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextFormField(
+                controller: _timezone,
+                decoration: const InputDecoration(
+                  labelText: 'Timezone',
+                  hintText: 'Asia/Manila',
+                ),
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Required' : null,
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  _error!,
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: theme.colorScheme.error),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          child: Text(_saving ? 'Saving…' : 'Save'),
+        ),
+      ],
     );
   }
 }

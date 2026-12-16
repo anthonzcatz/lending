@@ -27,6 +27,100 @@ class SettingsController extends Controller
         return ['data' => Branch::orderByDesc('is_main')->orderBy('name')->get()];
     }
 
+    public function storeBranch(Request $request)
+    {
+        $this->authorizeSettings($request);
+
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'is_main' => ['sometimes', 'boolean'],
+        ]);
+
+        $branch = DB::transaction(function () use ($request, $data) {
+            if ($data['is_main'] ?? false) {
+                Branch::where('organization_id', $request->user()->organization_id)
+                    ->update(['is_main' => false]);
+            }
+            return Branch::create([
+                'organization_id' => $request->user()->organization_id,
+                'name' => $data['name'],
+                'is_main' => $data['is_main'] ?? false,
+            ]);
+        });
+
+        ActivityLog::record('branch.created', 'branch', $branch->id, [
+            'name' => $branch->name,
+            'is_main' => $branch->is_main,
+        ]);
+
+        return response()->json(['data' => $branch], 201);
+    }
+
+    public function updateBranch(Request $request, Branch $branch)
+    {
+        $this->authorizeSettings($request);
+        abort_unless(
+            $branch->organization_id === $request->user()->organization_id,
+            404,
+        );
+
+        $data = $request->validate([
+            'name' => ['sometimes', 'string', 'max:120'],
+            'is_main' => ['sometimes', 'boolean'],
+        ]);
+
+        DB::transaction(function () use ($request, $branch, $data) {
+            if ($data['is_main'] ?? false) {
+                Branch::where('organization_id', $request->user()->organization_id)
+                    ->where('id', '!=', $branch->id)
+                    ->update(['is_main' => false]);
+            }
+            $branch->update($data);
+        });
+
+        ActivityLog::record('branch.updated', 'branch', $branch->id, [
+            'name' => $branch->name,
+            'is_main' => $branch->is_main,
+        ]);
+
+        return ['data' => $branch->fresh()];
+    }
+
+    public function updateOrganization(Request $request)
+    {
+        $this->authorizeSettings($request);
+
+        $data = $request->validate([
+            'name' => ['sometimes', 'string', 'max:160'],
+            'timezone' => ['sometimes', 'string', 'max:64'],
+        ]);
+
+        $org = $request->user()->organization;
+        $before = $org->only(['name', 'timezone']);
+        $org->update($data);
+
+        ActivityLog::record('organization.updated', 'organization', $org->id, [
+            'before' => $before,
+            'after' => $org->only(['name', 'timezone']),
+        ]);
+
+        return ['data' => [
+            'name' => $org->name,
+            'currency' => $org->currency,
+            'timezone' => $org->timezone,
+            'logo_url' => $org->logo_path,
+        ]];
+    }
+
+    private function authorizeSettings(Request $request): void
+    {
+        $permissions = $request->user()->resolvedPermissions();
+        abort_unless(
+            in_array('*', $permissions) || in_array('settings.manage', $permissions),
+            403,
+        );
+    }
+
     public function users(Request $request)
     {
         $query = User::where('organization_id', $request->user()->organization_id);

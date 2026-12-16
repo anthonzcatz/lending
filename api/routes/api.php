@@ -111,6 +111,9 @@ Route::prefix('v1')->group(function () {
 
         // Settings + org
         Route::get('/branches', [SettingsController::class, 'branches']);
+        Route::post('/branches', [SettingsController::class, 'storeBranch']);
+        Route::put('/branches/{branch}', [SettingsController::class, 'updateBranch']);
+        Route::put('/settings/organization', [SettingsController::class, 'updateOrganization']);
         Route::get('/settings/organization', [SettingsController::class, 'organization']);
         Route::get('/settings/subscription', [SettingsController::class, 'subscription']);
         Route::get('/settings/config/{section}', [SettingsController::class, 'configuration']);
