@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AccountingController;
 use App\Http\Controllers\Api\AnalyticsController;
+use App\Http\Controllers\Api\AuditLogController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BorrowerController;
 use App\Http\Controllers\Api\CollectionController;
@@ -111,6 +112,10 @@ Route::prefix('v1')->group(function () {
         Route::put('/settings/config/{section}', [SettingsController::class, 'saveConfiguration']);
         Route::get('/users', [SettingsController::class, 'users']);
         Route::get('/roles', [SettingsController::class, 'roles']);
+
+        // Audit trail
+        Route::get('/audit-logs', [AuditLogController::class, 'index']);
+        Route::get('/audit-logs/modules', [AuditLogController::class, 'modules']);
 
         // Notifications
         Route::get('/notifications', [NotificationController::class, 'index']);

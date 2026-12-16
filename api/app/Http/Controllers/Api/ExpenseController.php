@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\ActivityLog;
 use App\Models\Expense;
 use Illuminate\Http\Request;
 
@@ -47,6 +48,11 @@ class ExpenseController extends Controller
                 'recorded_by' => auth()->id(),
             ]);
             app(\App\Services\AccountingPoster::class)->postExpense($expense, auth()->id());
+            ActivityLog::record('expense.created', 'expense', $expense->id, [
+                'category' => $expense->category,
+                'amount' => $expense->amount,
+                'vendor' => $expense->vendor,
+            ]);
             return $expense;
         });
 

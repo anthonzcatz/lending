@@ -35,7 +35,7 @@ class WriteOffService
             // a manager manually clears the risk level.
             $loan->borrower?->update(['risk_level' => 'blacklisted']);
 
-            ActivityLog::record('loan.written_off', Loan::class, $loan->id, [
+            ActivityLog::record('loan.written_off', 'loan', $loan->id, [
                 'reason' => $reason,
                 'outstanding_principal' => $loan->outstanding_principal,
             ], $loan->organization_id);

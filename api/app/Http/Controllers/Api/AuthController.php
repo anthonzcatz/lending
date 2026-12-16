@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\ActivityLog;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -20,10 +21,19 @@ class AuthController extends Controller
 
         $user = User::where('email', $data['email'])->first();
         if (! $user || ! Hash::check($data['password'], $user->password)) {
+            ActivityLog::record('auth.login_failed', 'user', $user?->id, [
+                'email' => $data['email'],
+                'reason' => ! $user ? 'unknown_email' : 'wrong_password',
+            ], $user?->organization_id, $user?->id);
+
             throw ValidationException::withMessages([
                 'email' => ['Invalid credentials.'],
             ]);
         }
+
+        ActivityLog::record('auth.login', 'user', $user->id, [
+            'device_name' => $data['device_name'] ?? 'flutter-app',
+        ], $user->organization_id, $user->id);
 
         $token = $user->createToken($data['device_name'] ?? 'flutter-app')->plainTextToken;
 
@@ -42,6 +52,7 @@ class AuthController extends Controller
 
     public function logout(Request $request)
     {
+        ActivityLog::record('auth.logout', 'user', $request->user()->id);
         $request->user()->currentAccessToken()?->delete();
         return ['message' => 'Signed out'];
     }
@@ -62,6 +73,8 @@ class AuthController extends Controller
 
         $user->update(['password' => $data['password']]);
         $user->tokens()->where('id', '!=', $user->currentAccessToken()?->id)->delete();
+
+        ActivityLog::record('auth.password_changed', 'user', $user->id);
 
         return ['message' => 'Password updated'];
     }

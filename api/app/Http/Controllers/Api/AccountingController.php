@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Account;
+use App\Models\ActivityLog;
 use App\Models\BankAccount;
 use App\Models\JournalEntry;
 use Illuminate\Http\Request;
@@ -47,6 +48,13 @@ class AccountingController extends Controller
             ]);
             Account::find($data['debit_account_id'])->increment('balance', $data['amount']);
             Account::find($data['credit_account_id'])->decrement('balance', $data['amount']);
+            ActivityLog::record('journal.manual_entry', 'journal_entry', $entry->id, [
+                'entry_no' => $entry->entry_no,
+                'description' => $data['description'],
+                'debit_account_id' => $data['debit_account_id'],
+                'credit_account_id' => $data['credit_account_id'],
+                'amount' => $data['amount'],
+            ]);
             return $entry;
         });
 

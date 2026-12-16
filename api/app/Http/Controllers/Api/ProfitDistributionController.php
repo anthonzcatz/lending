@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\ActivityLog;
 use App\Models\Investor;
 use App\Models\ProfitDistribution;
 use Illuminate\Http\Request;
@@ -73,6 +74,11 @@ class ProfitDistributionController extends Controller
                     ->postProfitDistribution($distribution, $inv, auth()->id());
                 $rows[] = $distribution;
                 $inv->increment('profit_earned', $amount);
+                ActivityLog::record('profit.distributed', 'investor', $inv->id, [
+                    'period' => $data['period'],
+                    'amount' => $amount,
+                    'share_percent' => $inv->share_percent,
+                ]);
             }
             return $rows;
         });

@@ -110,6 +110,12 @@ class MorePage extends ConsumerWidget {
               ),
               if (isManager)
                 _MenuTile(
+                  icon: Icons.policy_outlined,
+                  label: 'Audit trail',
+                  onTap: () => context.push(Routes.auditLogs),
+                ),
+              if (isManager)
+                _MenuTile(
                   icon: Icons.settings_outlined,
                   label: 'Settings',
                   onTap: () => context.push(Routes.settings),

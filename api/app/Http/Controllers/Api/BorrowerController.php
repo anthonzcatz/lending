@@ -64,7 +64,7 @@ class BorrowerController extends Controller
 
         $data['reference_no'] = $this->nextReferenceNo();
         $borrower = Borrower::create($data);
-        ActivityLog::record('borrower.created', Borrower::class, $borrower->id);
+        ActivityLog::record('borrower.created', 'borrower', $borrower->id);
 
         return response()->json(['data' => $borrower], 201);
     }
@@ -83,8 +83,13 @@ class BorrowerController extends Controller
             'notes' => ['nullable', 'string'],
         ]);
 
+        $riskBefore = $borrower->risk_level;
         $borrower->update($data);
-        ActivityLog::record('borrower.updated', Borrower::class, $borrower->id);
+        $meta = ['changes' => ActivityLog::diff($borrower) ?: null];
+        if (array_key_exists('risk_level', $data) && $borrower->risk_level !== $riskBefore) {
+            $meta['risk_transition'] = ['from' => $riskBefore, 'to' => $borrower->risk_level];
+        }
+        ActivityLog::record('borrower.updated', 'borrower', $borrower->id, array_filter($meta));
 
         return ['data' => $borrower->fresh()];
     }
@@ -112,6 +117,13 @@ class BorrowerController extends Controller
             'type' => $request->string('type', 'document')->toString(),
             'path' => $path,
             'size_bytes' => $request->file('file')->getSize(),
+        ]);
+
+        ActivityLog::record('document.uploaded', 'borrower', $borrower->id, [
+            'document_id' => $doc->id,
+            'name' => $doc->name,
+            'type' => $doc->type,
+            'size_bytes' => $doc->size_bytes,
         ]);
 
         return response()->json(['data' => $doc], 201);

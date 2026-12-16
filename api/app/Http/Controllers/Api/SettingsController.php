@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\ActivityLog;
 use App\Models\Branch;
 use App\Models\User;
 use Illuminate\Http\Request;
@@ -88,17 +89,22 @@ class SettingsController extends Controller
             403,
         );
 
+        $values = $request->except(['_token']);
         DB::table('settings')->updateOrInsert(
             [
                 'organization_id' => $request->user()->organization_id,
                 'section' => $section,
             ],
             [
-                'values' => json_encode($request->except(['_token'])),
+                'values' => json_encode($values),
                 'updated_at' => now(),
                 'created_at' => now(),
             ],
         );
+        ActivityLog::record('settings.updated', 'settings', null, [
+            'section' => $section,
+            'values' => $values,
+        ]);
         return ['message' => 'Configuration saved'];
     }
 

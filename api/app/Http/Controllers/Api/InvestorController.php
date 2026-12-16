@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\ActivityLog;
 use App\Models\CapitalTransaction;
 use App\Models\Investor;
 use Illuminate\Http\Request;
@@ -63,6 +64,11 @@ class InvestorController extends Controller
             ]);
             app(\App\Services\AccountingPoster::class)
                 ->postCapitalTransaction($tx, $investor, auth()->id());
+            ActivityLog::record('capital.' . $data['type'], 'investor', $investor->id, [
+                'amount' => $data['amount'],
+                'new_total_capital' => $newCapital,
+                'notes' => $data['notes'] ?? null,
+            ]);
             return $tx;
         });
 

@@ -119,7 +119,7 @@ class PaymentService
                 ->whereDate('promised_date', '>=', $paidDate)
                 ->update(['status' => 'kept', 'resolved_at' => now()]);
 
-            ActivityLog::record('payment.posted', Payment::class, $payment->id, [
+            ActivityLog::record('payment.posted', 'payment', $payment->id, [
                 'loan_id' => $loan->id,
                 'amount' => $amount,
             ], $payment->organization_id);
@@ -192,7 +192,7 @@ class PaymentService
 
             app(AccountingPoster::class)->postPaymentReversal($payment, $reason, null);
 
-            ActivityLog::record('payment.reversed', Payment::class, $payment->id, [
+            ActivityLog::record('payment.reversed', 'payment', $payment->id, [
                 'reason' => $reason,
             ], $payment->organization_id);
 

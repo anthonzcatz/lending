@@ -43,7 +43,7 @@ class User extends Authenticatable
         }
         $roleMap = [
             'manager' => [
-                'loans.view', 'loans.create', 'loans.approve', 'loans.restructure', 'loans.writeoff',
+                'loans.view', 'loans.create', 'loans.approve', 'loans.restructure', 'loans.writeoff', 'audit.view',
                 'borrowers.view', 'borrowers.create', 'borrowers.edit',
                 'payments.view', 'payments.record', 'payments.reverse',
                 'investors.view', 'investors.manage', 'accounting.view',

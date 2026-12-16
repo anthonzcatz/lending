@@ -101,7 +101,7 @@ class LoanController extends Controller
             'collateral_value' => $data['collateral_value'] ?? null,
         ]);
 
-        ActivityLog::record('loan.applied', Loan::class, $loan->id);
+        ActivityLog::record('loan.applied', 'loan', $loan->id);
         return response()->json(['data' => $loan->load('borrower', 'product')], 201);
     }
 
@@ -120,7 +120,7 @@ class LoanController extends Controller
             'status' => 'rejected',
             'notes' => trim(($loan->notes ?? '') . "\nRejected: " . $request->string('reason', '')),
         ]);
-        ActivityLog::record('loan.rejected', Loan::class, $loan->id);
+        ActivityLog::record('loan.rejected', 'loan', $loan->id);
         return ['data' => $loan->fresh()];
     }
 
@@ -192,7 +192,7 @@ class LoanController extends Controller
             'created_by' => auth()->id(),
         ]);
 
-        ActivityLog::record('promise.created', \App\Models\PromiseToPay::class, $promise->id, [
+        ActivityLog::record('promise.created', 'promise', $promise->id, [
             'loan_id' => $loan->id,
             'promised_date' => $data['promised_date'],
         ]);

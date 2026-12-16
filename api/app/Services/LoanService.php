@@ -42,7 +42,7 @@ class LoanService
 
             app(AccountingPoster::class)->postDisbursement($loan, $approvedBy);
 
-            ActivityLog::record('loan.approved', Loan::class, $loan->id);
+            ActivityLog::record('loan.approved', 'loan', $loan->id);
             return $loan->fresh(['schedules', 'borrower']);
         });
 
@@ -123,7 +123,7 @@ class LoanService
             $loan->schedules()
                 ->whereColumn('amount_paid', '<', 'amount_due')
                 ->update(['amount_paid' => DB::raw('amount_due'), 'status' => 'paid']);
-            ActivityLog::record('loan.settled', Loan::class, $loan->id, ['amount' => $amount]);
+            ActivityLog::record('loan.settled', 'loan', $loan->id, ['amount' => $amount]);
             return $loan->fresh(['borrower']);
         });
 
@@ -181,7 +181,7 @@ class LoanService
             ]);
 
             $this->generateSchedule($loan);
-            ActivityLog::record('loan.restructured', Loan::class, $loan->id, [
+            ActivityLog::record('loan.restructured', 'loan', $loan->id, [
                 'term_months' => $termMonths,
                 'rate' => $rate,
                 'reason' => $reason,

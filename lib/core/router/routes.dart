@@ -77,6 +77,7 @@ abstract final class Routes {
   static const parReports = '/more/reports/par';
 
   static const notifications = '/more/notifications';
+  static const auditLogs = '/more/audit-logs';
 
   static const settings = '/more/settings';
   static const organizationSettings = '/more/settings/organization';

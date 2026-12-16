@@ -50,6 +50,7 @@ import '../../features/loans/presentation/loan_restructure_page.dart';
 import '../../features/loans/presentation/loan_schedule_page.dart';
 import '../../features/loans/presentation/loan_settlement_page.dart';
 import '../../features/more/presentation/more_page.dart';
+import '../../features/more/presentation/audit_logs_page.dart';
 import '../../features/more/presentation/notifications_page.dart';
 import '../../features/reports/presentation/report_page.dart';
 import '../../features/reports/presentation/par_report_page.dart';
@@ -445,6 +446,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 GoRoute(
                   path: 'notifications',
                   builder: (context, state) => const NotificationsPage(),
+                ),
+                GoRoute(
+                  path: 'audit-logs',
+                  builder: (context, state) => const AuditLogsPage(),
                 ),
                 GoRoute(
                   path: 'settings',
