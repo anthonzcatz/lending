@@ -29,7 +29,9 @@ class AccountingPoster
     private const STANDARD_ACCOUNTS = [
         '1000' => ['Cash on hand', 'asset'],
         '1100' => ['Loans receivable', 'asset'],
+        '2000' => ['Investor capital', 'equity'],
         '2100' => ['Customer overpayments', 'liability'],
+        '3000' => ['Retained earnings', 'equity'],
         '4000' => ['Interest income', 'income'],
         '4100' => ['Penalty income', 'income'],
         '4200' => ['Recovery income', 'income'],
@@ -123,6 +125,61 @@ class AccountingPoster
             $loan->id,
             'writeoff',
             $byUserId,
+        );
+    }
+
+    /**
+     * Investor capital flow. Contribution: Dr Cash / Cr Investor
+     * capital. Withdrawal inverts it.
+     */
+    public function postCapitalTransaction(
+        \App\Models\CapitalTransaction $tx,
+        \App\Models\Investor $investor,
+        ?int $byUserId = null,
+    ): void {
+        $legs = $tx->type === 'withdrawal'
+            ? [['2000', '1000', (float) $tx->amount]]
+            : [['1000', '2000', (float) $tx->amount]];
+        $this->post(
+            (int) $tx->organization_id,
+            "Investor capital {$tx->type} — {$investor->name}",
+            $legs,
+            \App\Models\CapitalTransaction::class,
+            $tx->id,
+            'capital',
+            $byUserId,
+        );
+    }
+
+    /** Profit distribution payout: Dr Retained earnings / Cr Cash. */
+    public function postProfitDistribution(
+        \App\Models\ProfitDistribution $distribution,
+        \App\Models\Investor $investor,
+        ?int $byUserId = null,
+    ): void {
+        $this->post(
+            (int) $distribution->organization_id,
+            "Profit distribution {$distribution->period} — {$investor->name}",
+            [['3000', '1000', (float) $distribution->amount]],
+            \App\Models\ProfitDistribution::class,
+            $distribution->id,
+            'distribution',
+            $byUserId,
+        );
+    }
+
+    /** Operating expense: Dr Operating expenses / Cr Cash. */
+    public function postExpense(\App\Models\Expense $expense, ?int $byUserId = null): void
+    {
+        $this->post(
+            (int) $expense->organization_id,
+            "Expense — {$expense->description}",
+            [['5000', '1000', (float) $expense->amount]],
+            \App\Models\Expense::class,
+            $expense->id,
+            'expense',
+            $byUserId,
+            (string) $expense->date,
         );
     }
 

@@ -52,7 +52,7 @@ class InvestorController extends Controller
             $investor->update(['total_capital' => $newCapital]);
             $this->refreshShares($investor->organization_id);
 
-            return CapitalTransaction::create([
+            $tx = CapitalTransaction::create([
                 'investor_id' => $investor->id,
                 'type' => $data['type'],
                 'amount' => $data['amount'],
@@ -61,6 +61,9 @@ class InvestorController extends Controller
                 'recorded_by' => auth()->id(),
                 'notes' => $data['notes'] ?? null,
             ]);
+            app(\App\Services\AccountingPoster::class)
+                ->postCapitalTransaction($tx, $investor, auth()->id());
+            return $tx;
         });
 
         return response()->json(['data' => $tx->load('investor')], 201);

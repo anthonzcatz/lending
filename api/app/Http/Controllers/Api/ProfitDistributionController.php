@@ -61,7 +61,7 @@ class ProfitDistributionController extends Controller
             foreach (Investor::where('status', 'active')->get() as $inv) {
                 $amount = round($data['total_profit'] * $inv->share_percent / 100, 2);
                 if ($amount <= 0) continue;
-                $rows[] = ProfitDistribution::create([
+                $distribution = ProfitDistribution::create([
                     'investor_id' => $inv->id,
                     'period' => $data['period'],
                     'amount' => $amount,
@@ -69,6 +69,9 @@ class ProfitDistributionController extends Controller
                     'status' => 'distributed',
                     'distributed_at' => now(),
                 ]);
+                app(\App\Services\AccountingPoster::class)
+                    ->postProfitDistribution($distribution, $inv, auth()->id());
+                $rows[] = $distribution;
                 $inv->increment('profit_earned', $amount);
             }
             return $rows;

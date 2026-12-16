@@ -40,11 +40,15 @@ class ExpenseController extends Controller
             'vendor' => ['nullable', 'string', 'max:120'],
         ]);
 
-        $expense = Expense::create([
-            ...$data,
-            'description' => $data['description'] ?? '',
-            'recorded_by' => auth()->id(),
-        ]);
+        $expense = \Illuminate\Support\Facades\DB::transaction(function () use ($data) {
+            $expense = Expense::create([
+                ...$data,
+                'description' => $data['description'] ?? '',
+                'recorded_by' => auth()->id(),
+            ]);
+            app(\App\Services\AccountingPoster::class)->postExpense($expense, auth()->id());
+            return $expense;
+        });
 
         return response()->json(['data' => $expense], 201);
     }

@@ -121,7 +121,7 @@ class DatabaseSeeder extends Seeder
             ['1010', 'Bank — BDO', 'asset', 120000],
             ['1100', 'Loans receivable', 'asset', 0],
             ['1200', 'Interest receivable', 'asset', 0],
-            ['2000', 'Investor capital', 'equity', 1000000],
+            ['2000', 'Investor capital', 'equity', 0],  # funded by contribution journal entries
             ['3000', 'Retained earnings', 'equity', 0],
             ['4000', 'Interest income', 'income', 0],
             ['2100', 'Customer overpayments', 'liability', 0],
@@ -274,7 +274,7 @@ class DatabaseSeeder extends Seeder
                 'share_percent' => round($d[1] / $totalCapital * 100, 2),
                 'profit_earned' => 0,
             ]);
-            CapitalTransaction::create([
+            $tx = CapitalTransaction::create([
                 'organization_id' => $org->id,
                 'investor_id' => $inv->id,
                 'type' => 'contribution',
@@ -283,6 +283,8 @@ class DatabaseSeeder extends Seeder
                 'transacted_at' => now()->subMonths(10),
                 'recorded_by' => $admin->id,
             ]);
+            app(\App\Services\AccountingPoster::class)
+                ->postCapitalTransaction($tx, $inv, $admin->id);
             return $inv;
         });
 
@@ -291,7 +293,7 @@ class DatabaseSeeder extends Seeder
             $profit = 24000 + $idx * 4000;
             foreach ($investors as $inv) {
                 $amount = round($profit * $inv->share_percent / 100, 2);
-                ProfitDistribution::create([
+                $distribution = ProfitDistribution::create([
                     'organization_id' => $org->id,
                     'investor_id' => $inv->id,
                     'period' => $period,
@@ -300,6 +302,8 @@ class DatabaseSeeder extends Seeder
                     'status' => 'distributed',
                     'distributed_at' => now()->subMonths(2 - $idx)->endOfMonth(),
                 ]);
+                app(\App\Services\AccountingPoster::class)
+                    ->postProfitDistribution($distribution, $inv, $admin->id);
                 $inv->increment('profit_earned', $amount);
             }
         }
@@ -314,7 +318,7 @@ class DatabaseSeeder extends Seeder
             ['office', 'Internet', 2200, 'PLDT'],
         ];
         foreach ($expenseRows as $i => $e) {
-            Expense::create([
+            $expense = Expense::create([
                 'organization_id' => $org->id,
                 'branch_id' => $main->id,
                 'category' => $e[0],
@@ -324,16 +328,7 @@ class DatabaseSeeder extends Seeder
                 'date' => now()->subDays(rand(2, 28)),
                 'recorded_by' => $manager->id,
             ]);
-            JournalEntry::create([
-                'organization_id' => $org->id,
-                'entry_no' => sprintf('JE-%06d', $i + 1),
-                'date' => now()->subDays(rand(2, 28)),
-                'description' => $e[1],
-                'debit_account_id' => $expenseAccount->id,
-                'credit_account_id' => $cashAccount->id,
-                'amount' => $e[2],
-                'recorded_by' => $manager->id,
-            ]);
+            app(\App\Services\AccountingPoster::class)->postExpense($expense, $manager->id);
         }
 
         // ── Bank accounts ────────────────────────────────────────────
