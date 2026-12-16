@@ -32,9 +32,18 @@ class CollectionDashboardPage extends ConsumerWidget {
       LayoutClass.expanded => 4,
     };
 
+    final compactLayout = layout == LayoutClass.compact;
+
     return AppPageScaffold(
       title: 'Collections',
       showBack: false,
+      floatingAction: compactLayout
+          ? FloatingActionButton.extended(
+              onPressed: () => context.push(Routes.recordPayment),
+              icon: const Icon(Icons.add_card_outlined, size: 20),
+              label: const Text('Record payment'),
+            )
+          : null,
       onRefresh: () async {
         ref.invalidate(collectionDashboardProvider);
         await ref.read(collectionDashboardProvider.future);
@@ -189,13 +198,16 @@ class _Body extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.xxl),
 
-        // ── Primary action ──────────────────────────────────────────
-        AppPrimaryButton(
-          label: 'Record payment',
-          icon: Icons.add_card_outlined,
-          expand: true,
-          onPressed: () => context.push(Routes.recordPayment),
-        ),
+        // ── Primary action — inline on wide layouts; on compact the
+        // scaffold FAB carries it so collectors never scroll for it ──
+        if (!compact) ...[
+          AppPrimaryButton(
+            label: 'Record payment',
+            icon: Icons.add_card_outlined,
+            expand: true,
+            onPressed: () => context.push(Routes.recordPayment),
+          ),
+        ],
         const SizedBox(height: AppSpacing.xl),
       ],
     );

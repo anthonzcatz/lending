@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:lending_app/core/router/routes.dart';
+import 'package:lending_app/core/theme/app_dimensions.dart';
 import 'package:lending_app/core/theme/app_colors.dart';
 import 'package:lending_app/core/theme/app_radius.dart';
 import 'package:lending_app/core/theme/app_spacing.dart';
@@ -24,9 +25,19 @@ class OverdueAccountsPage extends ConsumerWidget {
     final list = ref.watch(overdueListProvider);
     final scheme = Theme.of(context).colorScheme;
 
+    final compact = layoutClassFor(MediaQuery.sizeOf(context).width) ==
+        LayoutClass.compact;
+
     return AppPageScaffold(
       title: 'Overdue accounts',
       maxWidth: 900,
+      floatingAction: compact
+          ? FloatingActionButton.extended(
+              onPressed: () => context.push(Routes.recordPayment),
+              icon: const Icon(Icons.add_card_outlined, size: 20),
+              label: const Text('Record payment'),
+            )
+          : null,
       onRefresh: () async {
         ref.invalidate(overdueListProvider);
         await ref.read(overdueListProvider.future);
