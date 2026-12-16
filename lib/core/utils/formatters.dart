@@ -66,6 +66,33 @@ abstract final class Formatters {
   static String apiDate(String? iso) => date(_tryParse(iso));
   static String apiDateTime(String? iso) => dateTime(_tryParse(iso));
 
+  /// Display-safe rendering for generic/raw values (report rows and
+  /// other dynamic tables): date-shaped strings — ISO date, ISO
+  /// datetime, MySQL datetime — are reformatted for readability, every
+  /// other value passes through unchanged.
+  static final RegExp _dateShape = RegExp(
+    r'^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$',
+  );
+
+  /// Matches an all-zero time component — date-only columns serialized
+  /// as UTC midnight must not render a bogus "· 8:00 AM" after local
+  /// conversion.
+  static final RegExp _zeroTime = RegExp(
+    r'[T ]00:00(:00)?(\.0+)?(Z|[+-]\d{2}:?\d{2})?$',
+  );
+
+  static String auto(dynamic value) {
+    if (value == null) return '—';
+    if (value is DateTime) return date(value);
+    if (value is! String) return value.toString();
+    final trimmed = value.trim();
+    if (!_dateShape.hasMatch(trimmed)) return value;
+    final parsed = DateTime.tryParse(trimmed)?.toLocal();
+    if (parsed == null) return value;
+    final hasTime = trimmed.length > 10 && !_zeroTime.hasMatch(trimmed);
+    return hasTime ? dateTime(parsed) : date(parsed);
+  }
+
   static DateTime? _tryParse(String? iso) {
     if (iso == null || iso.isEmpty) return null;
     return DateTime.tryParse(iso)?.toLocal();

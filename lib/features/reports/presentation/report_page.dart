@@ -63,7 +63,7 @@ class _ReportPageState extends ConsumerState<ReportPage> {
           : Formatters.decimal(value);
     }
     if (value is bool) return value ? 'Yes' : 'No';
-    return value.toString();
+    return Formatters.auto(value);
   }
 
   Future<void> _run(int page) async {
