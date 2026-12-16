@@ -23,7 +23,7 @@ class LoanService
     {
         abort_if($loan->status !== 'pending', 422, 'Loan is not pending approval.');
 
-        return DB::transaction(function () use ($loan, $approvedBy) {
+        $loan = DB::transaction(function () use ($loan, $approvedBy) {
             $disbursed = now()->toDateString();
             $maturity = Carbon::parse($disbursed)
                 ->addMonths($loan->term_months)
@@ -41,8 +41,25 @@ class LoanService
             $this->generateSchedule($loan);
 
             ActivityLog::record('loan.approved', Loan::class, $loan->id);
-            return $loan->fresh(['schedules']);
+            return $loan->fresh(['schedules', 'borrower']);
         });
+
+        app(OpsNotifier::class)->notifyOrg(
+            $loan->organization_id,
+            'loan_approved',
+            'Loan approved',
+            sprintf(
+                'Loan %s for %s (₱%s) has been approved and disbursed.',
+                $loan->loan_no,
+                $loan->borrower
+                    ? trim("{$loan->borrower->first_name} {$loan->borrower->last_name}")
+                    : 'borrower',
+                number_format((float) $loan->principal, 2),
+            ),
+            loanId: $loan->id,
+        );
+
+        return $loan;
     }
 
     /**
@@ -94,7 +111,7 @@ class LoanService
     {
         abort_unless(in_array($loan->status, ['active', 'overdue']), 422, 'Only active loans can be settled.');
 
-        return DB::transaction(function () use ($loan, $amount) {
+        $loan = DB::transaction(function () use ($loan, $amount) {
             $loan->update([
                 'outstanding_principal' => 0,
                 'outstanding_interest' => 0,
@@ -105,8 +122,24 @@ class LoanService
                 ->whereColumn('amount_paid', '<', 'amount_due')
                 ->update(['amount_paid' => DB::raw('amount_due'), 'status' => 'paid']);
             ActivityLog::record('loan.settled', Loan::class, $loan->id, ['amount' => $amount]);
-            return $loan->fresh();
+            return $loan->fresh(['borrower']);
         });
+
+        app(OpsNotifier::class)->notifyOrg(
+            $loan->organization_id,
+            'loan_settled',
+            'Loan settled',
+            sprintf(
+                'Loan %s (%s) is fully settled.',
+                $loan->loan_no,
+                $loan->borrower
+                    ? trim("{$loan->borrower->first_name} {$loan->borrower->last_name}")
+                    : 'borrower',
+            ),
+            loanId: $loan->id,
+        );
+
+        return $loan;
     }
 
     /**

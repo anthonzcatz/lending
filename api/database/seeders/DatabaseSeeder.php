@@ -37,7 +37,7 @@ class DatabaseSeeder extends Seeder
             'activity_logs', 'bank_accounts', 'borrower_documents',
             'borrowers', 'branches', 'capital_transactions', 'expenses',
             'investors', 'journal_entries', 'accounts', 'loan_products',
-            'loan_schedules', 'loans', 'organizations', 'payments',
+            'loan_schedules', 'loans', 'organizations', 'payments', 'penalty_accruals',
             'profit_distributions', 'settings', 'users', 'notifications',
             'personal_access_tokens',
         ] as $table) {
@@ -134,6 +134,7 @@ class DatabaseSeeder extends Seeder
                 'principal' => $principal,
                 'interest_rate' => $p->interest_rate,
                 'interest_type' => $p->interest_type,
+                'penalty_rate' => $p->penalty_rate,
                 'interest_amount' => $interest,
                 'total_payable' => $principal + $interest,
                 'outstanding_principal' => $status === 'settled' ? 0 : $principal,

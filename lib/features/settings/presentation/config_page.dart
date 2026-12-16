@@ -18,12 +18,17 @@ class ConfigField {
     required this.label,
     this.hint,
     this.isNumeric = false,
+    this.options,
   });
 
   final String key;
   final String label;
   final String? hint;
   final bool isNumeric;
+
+  /// When non-null the field renders as a dropdown of these values
+  /// instead of a free-text input.
+  final List<String>? options;
 }
 
 /// ConfigPage — generic configuration editor. Loads the section map
@@ -143,15 +148,21 @@ class _ConfigPageState extends ConsumerState<ConfigPage> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     for (final field in widget.fields) ...[
-                      AppTextField(
-                        label: field.label,
-                        hint: field.hint,
-                        controller: _controllers[field.key],
-                        keyboardType: field.isNumeric
-                            ? const TextInputType.numberWithOptions(
-                                decimal: true)
-                            : null,
-                      ),
+                      if (field.options != null)
+                        _ConfigDropdown(
+                          field: field,
+                          controller: _controllers[field.key]!,
+                        )
+                      else
+                        AppTextField(
+                          label: field.label,
+                          hint: field.hint,
+                          controller: _controllers[field.key],
+                          keyboardType: field.isNumeric
+                              ? const TextInputType.numberWithOptions(
+                                  decimal: true)
+                              : null,
+                        ),
                       const SizedBox(height: AppSpacing.lg),
                     ],
                     const SizedBox(height: AppSpacing.sm),
@@ -165,6 +176,58 @@ class _ConfigPageState extends ConsumerState<ConfigPage> {
                     const SizedBox(height: AppSpacing.xl),
                   ],
                 ),
+    );
+  }
+}
+
+/// Dropdown editor for a [ConfigField] with fixed options. Keeps the
+/// backing controller in sync so the generic save path stays unchanged.
+class _ConfigDropdown extends StatefulWidget {
+  const _ConfigDropdown({required this.field, required this.controller});
+
+  final ConfigField field;
+  final TextEditingController controller;
+
+  @override
+  State<_ConfigDropdown> createState() => _ConfigDropdownState();
+}
+
+class _ConfigDropdownState extends State<_ConfigDropdown> {
+  @override
+  void initState() {
+    super.initState();
+    // The controller is prefilled asynchronously by _load — rebuild
+    // when its text changes so the selected value reflects the server.
+    widget.controller.addListener(_onText);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onText);
+    super.dispose();
+  }
+
+  void _onText() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = widget.controller.text.trim();
+    final value = widget.field.options!.contains(current) ? current : null;
+    return DropdownButtonFormField<String>(
+      initialValue: value,
+      decoration: InputDecoration(
+        labelText: widget.field.label,
+        hintText: widget.field.hint,
+      ),
+      items: [
+        for (final option in widget.field.options!)
+          DropdownMenuItem(value: option, child: Text(option)),
+      ],
+      onChanged: (selected) {
+        if (selected != null) widget.controller.text = selected;
+      },
     );
   }
 }
@@ -214,7 +277,7 @@ class InterestConfigurationPage extends ConfigPage {
             ConfigField(
               key: 'computation_method',
               label: 'Computation method',
-              hint: 'flat | diminishing | compound',
+              options: ['flat', 'diminishing', 'compound'],
             ),
           ],
         );
@@ -244,6 +307,12 @@ class PenaltyConfigurationPage extends ConfigPage {
               label: 'Penalty cap (% of principal)',
               hint: 'e.g. 25',
               isNumeric: true,
+            ),
+            ConfigField(
+              key: 'basis',
+              label: 'Penalty basis',
+              hint: 'What the daily rate applies to',
+              options: ['installment', 'balance'],
             ),
           ],
         );

@@ -56,7 +56,7 @@ class PaymentService
     {
         abort_unless(in_array($loan->status, ['active', 'overdue']), 422, 'Payments can only be posted to active loans.');
 
-        return DB::transaction(function () use ($loan, $data, $collectorId) {
+        $payment = DB::transaction(function () use ($loan, $data, $collectorId) {
             $amount = (float) $data['amount'];
             $allocation = $this->preview($loan->fresh(), $amount);
 
@@ -117,6 +117,27 @@ class PaymentService
 
             return $payment->fresh(['loan', 'borrower']);
         });
+
+        $settled = $payment->loan?->status === 'settled';
+        app(OpsNotifier::class)->notifyOrg(
+            $payment->organization_id,
+            $settled ? 'loan_settled' : 'payment_posted',
+            $settled ? 'Loan settled' : 'Payment posted',
+            sprintf(
+                'Payment %s of ₱%s received for loan %s (%s)%s.',
+                $payment->receipt_no,
+                number_format((float) $payment->amount, 2),
+                $payment->loan?->loan_no ?? "#{$payment->loan_id}",
+                $payment->borrower
+                    ? trim("{$payment->borrower->first_name} {$payment->borrower->last_name}")
+                    : 'borrower',
+                $settled ? ' — loan fully settled' : '',
+            ),
+            loanId: $payment->loan_id,
+            paymentId: $payment->id,
+        );
+
+        return $payment;
     }
 
     /**
@@ -126,7 +147,7 @@ class PaymentService
     {
         abort_if($payment->status === 'reversed', 422, 'Payment is already reversed.');
 
-        return DB::transaction(function () use ($payment, $reason) {
+        $payment = DB::transaction(function () use ($payment, $reason) {
             $loan = $payment->loan()->lockForUpdate()->firstOrFail();
 
             $loan->update([
@@ -166,6 +187,22 @@ class PaymentService
 
             return $payment->fresh();
         });
+
+        app(OpsNotifier::class)->notifyOrg(
+            $payment->organization_id,
+            'payment_reversed',
+            'Payment reversed',
+            sprintf(
+                'Payment %s of ₱%s was reversed. Reason: %s',
+                $payment->receipt_no,
+                number_format((float) $payment->amount, 2),
+                $reason,
+            ),
+            loanId: $payment->loan_id,
+            paymentId: $payment->id,
+        );
+
+        return $payment;
     }
 
     private function nextReceiptNo(): string

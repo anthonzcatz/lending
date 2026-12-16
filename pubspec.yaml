@@ -36,6 +36,7 @@ dependencies:
 
     # Document picking for borrower documents (A7)
     file_picker: ^10.1.2
+    open_filex: ^5.0.0
 
 dev_dependencies:
     flutter_test:

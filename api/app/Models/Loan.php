@@ -13,7 +13,7 @@ class Loan extends Model
 
     protected $fillable = [
         'organization_id', 'branch_id', 'borrower_id', 'loan_product_id',
-        'loan_no', 'principal', 'interest_rate', 'interest_type',
+        'loan_no', 'principal', 'interest_rate', 'interest_type', 'penalty_rate',
         'interest_amount', 'total_payable', 'outstanding_principal',
         'outstanding_interest', 'outstanding_penalty', 'term_months',
         'status', 'disbursed_at', 'maturity_date', 'approved_by', 'notes',
@@ -28,6 +28,7 @@ class Loan extends Model
             'maturity_date' => 'date',
             'principal' => 'float',
             'interest_rate' => 'float',
+            'penalty_rate' => 'float',
             'interest_amount' => 'float',
             'total_payable' => 'float',
             'outstanding_principal' => 'float',

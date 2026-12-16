@@ -59,6 +59,26 @@ class BorrowerRepository {
         .toList();
   }
 
+  Future<BorrowerDocument> uploadDocument(
+    int borrowerId, {
+    required List<int> bytes,
+    required String filename,
+    required String type,
+  }) async {
+    final res = await _ref.read(apiClientProvider).postMultipart(
+      '/borrowers/$borrowerId/documents',
+      bytes: bytes,
+      filename: filename,
+      fields: {'type': type},
+    );
+    return BorrowerDocument.fromJson(
+      Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? const {}),
+    );
+  }
+
+  Future<List<int>> downloadDocumentBytes(int documentId) =>
+      _ref.read(apiClientProvider).getBytes('/documents/$documentId/download');
+
   Future<Paginated<Loan>> loans(int id, {int page = 1}) async {
     final res = await _ref
         .read(apiClientProvider)

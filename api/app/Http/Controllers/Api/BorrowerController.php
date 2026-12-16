@@ -7,6 +7,7 @@ use App\Models\ActivityLog;
 use App\Models\Borrower;
 use App\Models\BorrowerDocument;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class BorrowerController extends Controller
 {
@@ -121,10 +122,7 @@ class BorrowerController extends Controller
             $document->borrower->organization_id === auth()->user()->organization_id,
             403,
         );
-        return response()->download(
-            storage_path('app/' . $document->path),
-            $document->name,
-        );
+        return Storage::disk('local')->download($document->path, $document->name);
     }
 
     public function loans(Request $request, Borrower $borrower)

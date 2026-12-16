@@ -69,6 +69,68 @@ class ApiClient {
         () => _client.delete(_uri(path), headers: _headers),
       );
 
+  /// POST multipart/form-data — for file uploads. [bytes] is the file
+  /// content, [filename] the client-side name, [fields] extra form
+  /// fields (e.g. document type).
+  Future<dynamic> postMultipart(
+    String path, {
+    required List<int> bytes,
+    required String filename,
+    String fileField = 'file',
+    Map<String, String> fields = const {},
+  }) =>
+      _send(() {
+        final request = http.MultipartRequest('POST', _uri(path))
+          ..headers.addAll({
+            HttpHeaders.acceptHeader: 'application/json',
+            if (_bearerToken != null)
+              HttpHeaders.authorizationHeader: 'Bearer $_bearerToken',
+          })
+          ..fields.addAll(fields)
+          ..files.add(http.MultipartFile.fromBytes(
+            fileField,
+            bytes,
+            filename: filename,
+          ));
+        return _client
+            .send(request)
+            .then(http.Response.fromStream);
+      });
+
+  /// GET a binary resource (e.g. a document download). Returns the
+  /// response bytes; throws [ApiException] on non-2xx like other verbs.
+  Future<List<int>> getBytes(String path) async {
+    final http.Response response;
+    try {
+      response = await _client
+          .get(_uri(path), headers: {
+            if (_bearerToken != null)
+              HttpHeaders.authorizationHeader: 'Bearer $_bearerToken',
+          })
+          .timeout(AppConfig.httpTimeout);
+    } on SocketException {
+      throw const ApiException(
+        message: 'Cannot reach the server. Check your internet connection.',
+      );
+    } on TimeoutException {
+      throw const ApiException(
+        message: 'The server took too long to respond. Please try again.',
+      );
+    } on http.ClientException {
+      throw const ApiException(
+        message: 'Network error while contacting the server.',
+      );
+    }
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response.bodyBytes;
+    }
+    _decode(response); // throws the mapped ApiException
+    throw ApiException(
+      message: 'Unexpected server error (${response.statusCode}).',
+      statusCode: response.statusCode,
+    );
+  }
+
   Future<dynamic> _send(
     Future<http.Response> Function() request, {
     Duration? timeout,

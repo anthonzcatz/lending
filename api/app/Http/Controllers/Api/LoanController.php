@@ -72,6 +72,7 @@ class LoanController extends Controller
             'principal' => $data['principal'],
             'interest_rate' => $product->interest_rate,
             'interest_type' => $product->interest_type,
+            'penalty_rate' => $product->penalty_rate,
             'interest_amount' => $interest,
             'total_payable' => $data['principal'] + $interest,
             'outstanding_principal' => $data['principal'],
