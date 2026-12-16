@@ -16,6 +16,12 @@ return Application::configure(basePath: dirname(__DIR__))
         // Shared hosting: trust the proxy so HTTPS URLs and client IPs
         // resolve correctly behind Hostinger's load balancer (§A3).
         $middleware->trustProxies(at: '*');
+
+        // API-only backend: there is no web login page. Laravel's default
+        // guest redirect calls route('login'), which does not exist here —
+        // unauthenticated probes without a JSON Accept header crashed into
+        // a 500 instead of a clean 401.
+        $middleware->redirectGuestsTo(null);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
