@@ -31,7 +31,6 @@
 /build/
 
 # Web related
-lib/generated_plugin_registrant.dart
 
 # PayMongo keys - never commit
 lib/paymongo/paymongo_keys.dart

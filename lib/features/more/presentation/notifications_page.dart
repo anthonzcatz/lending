@@ -79,10 +79,13 @@ class _NotificationTile extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final (icon, color) = switch (notification.type.toLowerCase()) {
-      'warning' => (Icons.warning_amber_outlined, AppColors.warning),
+      'warning' => (
+          Icons.warning_amber_outlined,
+          AppColors.warningAccentFor(scheme.brightness),
+        ),
       'danger' || 'error' || 'alert' => (
           Icons.error_outline,
-          AppColors.danger
+          AppColors.dangerAccentFor(scheme.brightness),
         ),
       'success' => (Icons.check_circle_outline, AppColors.success),
       _ => (Icons.info_outline, AppColors.info),

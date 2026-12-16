@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:lending_app/core/router/routes.dart';
 import 'package:lending_app/core/theme/app_dimensions.dart';
 import 'package:lending_app/core/theme/app_spacing.dart';
+import 'package:lending_app/core/theme/theme_mode_controller.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 
 /// SettingsPage — grouped menu of every settings destination.
@@ -77,6 +79,13 @@ class SettingsPage extends StatelessWidget {
           ),
           SizedBox(height: AppSpacing.sectionGap),
           _SettingsSection(
+            title: 'Preferences',
+            tiles: [
+              _AppearanceTile(),
+            ],
+          ),
+          SizedBox(height: AppSpacing.sectionGap),
+          _SettingsSection(
             title: 'Account',
             tiles: [
               _SettingsTile(
@@ -101,7 +110,7 @@ class _SettingsSection extends StatelessWidget {
   const _SettingsSection({required this.title, required this.tiles});
 
   final String title;
-  final List<_SettingsTile> tiles;
+  final List<Widget> tiles;
 
   @override
   Widget build(BuildContext context) {
@@ -181,4 +190,100 @@ class _SettingsTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Theme mode picker — opens a bottom sheet with light/dark/system
+/// choices persisted by [ThemeModeController].
+class _AppearanceTile extends ConsumerWidget {
+  const _AppearanceTile();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final mode = ref.watch(themeModeProvider);
+    final label = switch (mode) {
+      ThemeMode.light => 'Light',
+      ThemeMode.dark => 'Dark',
+      ThemeMode.system => 'System',
+    };
+
+    return InkWell(
+      onTap: () => _pickThemeMode(context, ref),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.lg,
+          vertical: AppSpacing.md,
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: scheme.primary.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(Icons.contrast_outlined,
+                  size: 18, color: scheme.primary),
+            ),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Text('Appearance', style: theme.textTheme.titleSmall),
+            ),
+            Text(label, style: theme.textTheme.bodySmall),
+            const SizedBox(width: AppSpacing.xs),
+            Icon(Icons.chevron_right,
+                size: 18, color: scheme.onSurfaceVariant),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _pickThemeMode(BuildContext context, WidgetRef ref) async {
+  final current = ref.read(themeModeProvider);
+  await showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheetContext) {
+      return SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.sm),
+              child: Text('Appearance',
+                  style: Theme.of(sheetContext).textTheme.titleMedium),
+            ),
+            for (final (mode, label, hint, icon) in [
+              (ThemeMode.light, 'Light', 'Always use the light theme',
+                  Icons.light_mode_outlined),
+              (ThemeMode.dark, 'Dark', 'Always use the dark theme',
+                  Icons.dark_mode_outlined),
+              (ThemeMode.system, 'System', 'Follow the device setting',
+                  Icons.settings_suggest_outlined),
+            ])
+              ListTile(
+                leading: Icon(icon),
+                title: Text(label),
+                subtitle: Text(hint),
+                trailing: mode == current
+                    ? Icon(Icons.check_circle,
+                        color: Theme.of(sheetContext).colorScheme.primary)
+                    : null,
+                onTap: () {
+                  ref.read(themeModeProvider.notifier).setMode(mode);
+                  Navigator.pop(sheetContext);
+                },
+              ),
+            const SizedBox(height: AppSpacing.md),
+          ],
+        ),
+      );
+    },
+  );
 }

@@ -10,19 +10,21 @@ class AppLineChart extends StatelessWidget {
   const AppLineChart({
     super.key,
     required this.points,
-    this.color = AppColors.primary,
+    this.color,
     this.fill = true,
     this.formatY,
   });
 
   final List<ChartPoint> points;
-  final Color color;
+  final Color? color;
   final bool fill;
   final String Function(double)? formatY;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final color = this.color ??
+        AppColors.chartSeriesPrimary(scheme.brightness);
     final maxY = points.fold<double>(
           0,
           (m, p) => p.value > m ? p.value : m,
@@ -122,19 +124,23 @@ class AppBarChart extends StatelessWidget {
   const AppBarChart({
     super.key,
     required this.points,
-    this.color = AppColors.primary,
-    this.color2 = AppColors.danger,
+    this.color,
+    this.color2,
     this.formatY,
   });
 
   final List<ChartPoint> points;
-  final Color color;
-  final Color color2;
+  final Color? color;
+  final Color? color2;
   final String Function(double)? formatY;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final color = this.color ??
+        AppColors.chartSeriesPrimary(scheme.brightness);
+    final color2 = this.color2 ??
+        AppColors.chartSeriesSecondary(scheme.brightness);
     final hasSecond = points.any((p) => p.value2 != null);
     final maxY = points.fold<double>(0, (m, p) {
           final v2 = p.value2 ?? 0;
@@ -249,6 +255,7 @@ class AppDonutChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final total = points.fold<double>(0, (sum, p) => sum + p.value);
     return Row(
       children: [
@@ -266,8 +273,8 @@ class AppDonutChart extends StatelessWidget {
                     for (var i = 0; i < points.length; i++)
                       PieChartSectionData(
                         value: points[i].value,
-                        color: AppColors
-                            .chartPalette[i % AppColors.chartPalette.length],
+                        color: AppColors.chartPaletteFor(
+                            scheme.brightness)[i % 8],
                         radius: size * 0.16,
                         title: '',
                       ),
@@ -306,8 +313,8 @@ class AppDonutChart extends StatelessWidget {
                         width: 10,
                         height: 10,
                         decoration: BoxDecoration(
-                          color: AppColors
-                              .chartPalette[i % AppColors.chartPalette.length],
+                          color: AppColors.chartPaletteFor(
+                              scheme.brightness)[i % 8],
                           borderRadius: BorderRadius.circular(3),
                         ),
                       ),

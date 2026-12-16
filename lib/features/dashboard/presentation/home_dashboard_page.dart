@@ -271,28 +271,48 @@ class _DashboardBody extends StatelessWidget {
         // ── KPI cards (§D2) ─────────────────────────────────────────
         FadeInSlide(
           delay: staggerDelay(1),
-          child: GridView.count(
-            crossAxisCount: kpiColumns,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: AppSpacing.md,
-            crossAxisSpacing: AppSpacing.md,
-            childAspectRatio: layout == LayoutClass.compact ? 1.5 : 1.7,
+          // Row-based layout instead of an aspect-ratio grid: card
+          // content height varies with label wrapping and text scaling,
+          // so fixed-ratio cells overflowed on narrow screens. Rows of
+          // Expanded cards size naturally; IntrinsicHeight equalizes
+          // each row.
+          child: Column(
             children: [
-              for (final kpi in gridKpis)
-                AppSummaryCard(
-                  label: kpi.label,
-                  value: kpi.value,
-                  delta: kpi.delta,
-                  deltaPositive: kpi.deltaDirection == 'up'
-                      ? true
-                      : kpi.deltaDirection == 'down'
-                          ? false
-                          : null,
-                  compact: layout == LayoutClass.compact,
-                  format: kpi.format,
-                  icon: _kpiIcons[kpi.key],
+              for (var row = 0; row * kpiColumns < gridKpis.length; row++) ...[
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var col = 0; col < kpiColumns; col++) ...[
+                        if (row * kpiColumns + col < gridKpis.length)
+                          Expanded(
+                            child: Builder(builder: (context) {
+                              final kpi = gridKpis[row * kpiColumns + col];
+                              return AppSummaryCard(
+                                label: kpi.label,
+                                value: kpi.value,
+                                delta: kpi.delta,
+                                deltaPositive: kpi.deltaDirection == 'up'
+                                    ? true
+                                    : kpi.deltaDirection == 'down'
+                                        ? false
+                                        : null,
+                                compact: layout == LayoutClass.compact,
+                                format: kpi.format,
+                                icon: _kpiIcons[kpi.key],
+                              );
+                            }),
+                          )
+                        else
+                          const Expanded(child: SizedBox.shrink()),
+                        if (col < kpiColumns - 1)
+                          const SizedBox(width: AppSpacing.md),
+                      ],
+                    ],
+                  ),
                 ),
+                const SizedBox(height: AppSpacing.md),
+              ],
             ],
           ),
         ),
@@ -585,16 +605,20 @@ class _HeroCapitalCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.sm),
-          CountUpText(
-            value: capital,
-            format: (v) => Formatters.peso(v, showCents: false),
-            style: const TextStyle(
-              fontFamily: 'WorkSans',
-              fontSize: 30,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.5,
-              color: Colors.white,
-              fontFeatures: [FontFeature.tabularFigures()],
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: CountUpText(
+              value: capital,
+              format: (v) => Formatters.peso(v, showCents: false),
+              style: const TextStyle(
+                fontFamily: 'WorkSans',
+                fontSize: 30,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.5,
+                color: Colors.white,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
             ),
           ),
           const SizedBox(height: AppSpacing.md),

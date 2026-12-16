@@ -118,15 +118,15 @@ class _Body extends StatelessWidget {
                 children: [
                   _Segment(
                     flex: (preview.penalty / allocated * 1000).round(),
-                    color: AppColors.danger,
+                    color: AppColors.dangerAccentFor(scheme.brightness),
                   ),
                   _Segment(
                     flex: (preview.interest / allocated * 1000).round(),
-                    color: AppColors.warning,
+                    color: AppColors.warningAccentFor(scheme.brightness),
                   ),
                   _Segment(
                     flex: (preview.principal / allocated * 1000).round(),
-                    color: AppColors.primary,
+                    color: AppColors.primaryAccentFor(scheme.brightness),
                   ),
                 ],
               ),
@@ -148,19 +148,19 @@ class _Body extends StatelessWidget {
                 context,
                 'Penalty',
                 preview.penalty,
-                dot: AppColors.danger,
+                dot: AppColors.dangerAccentFor(scheme.brightness),
               ),
               _row(
                 context,
                 'Interest',
                 preview.interest,
-                dot: AppColors.warning,
+                dot: AppColors.warningAccentFor(scheme.brightness),
               ),
               _row(
                 context,
                 'Principal',
                 preview.principal,
-                dot: AppColors.primary,
+                dot: AppColors.primaryAccentFor(scheme.brightness),
               ),
               const Divider(height: AppSpacing.xl),
               _row(context, 'Excess', preview.excess),

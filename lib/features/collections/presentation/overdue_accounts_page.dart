@@ -187,7 +187,7 @@ class _DaysBadge extends StatelessWidget {
     final color = days > 30
         ? scheme.error
         : days > 7
-            ? AppColors.warning
+            ? AppColors.warningAccentFor(scheme.brightness)
             : scheme.onSurfaceVariant;
     return Container(
       padding: const EdgeInsets.symmetric(

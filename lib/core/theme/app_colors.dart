@@ -129,7 +129,8 @@ abstract final class AppColors {
     'broken': danger,
   };
 
-  /// Ordered, colorblind-conscious categorical palette for charts.
+  /// Ordered, colorblind-conscious categorical palette for charts
+  /// on light surfaces.
   static const List<Color> chartPalette = [
     Color(0xFF1B3A5C),
     Color(0xFF2E7D5B),
@@ -140,4 +141,42 @@ abstract final class AppColors {
     Color(0xFFB33A3A),
     Color(0xFF8A94A3),
   ];
+
+  /// Same categorical ordering lightened for dark surfaces — deep
+  /// tones like navy and forest green are nearly invisible on the
+  /// dark background, so every entry is its high-contrast variant.
+  static const List<Color> chartPaletteDark = [
+    Color(0xFF7EA8D8),
+    Color(0xFF6FCF9F),
+    Color(0xFF5BB8EB),
+    Color(0xFFE3B55B),
+    Color(0xFFA584E0),
+    Color(0xFF4EC9BC),
+    Color(0xFFE08A8A),
+    Color(0xFFA7B1BE),
+  ];
+
+  /// Brightness-aware categorical palette for chart series.
+  static List<Color> chartPaletteFor(Brightness brightness) =>
+      brightness == Brightness.dark ? chartPaletteDark : chartPalette;
+
+  /// Brightness-aware semantic accents for small visualization
+  /// elements (legend dots, split bars) — the deep base tones are
+  /// too dark to read on dark surfaces.
+  static Color primaryAccentFor(Brightness brightness) =>
+      brightness == Brightness.dark ? const Color(0xFF7EA8D8) : primary;
+
+  static Color warningAccentFor(Brightness brightness) =>
+      brightness == Brightness.dark ? const Color(0xFFE3B55B) : warning;
+
+  static Color dangerAccentFor(Brightness brightness) =>
+      brightness == Brightness.dark ? const Color(0xFFE08A8A) : danger;
+
+  /// Primary series color for line/bar charts, brightness-aware.
+  static Color chartSeriesPrimary(Brightness brightness) =>
+      brightness == Brightness.dark ? const Color(0xFF7EA8D8) : primary;
+
+  /// Secondary series color (comparison bars), brightness-aware.
+  static Color chartSeriesSecondary(Brightness brightness) =>
+      brightness == Brightness.dark ? const Color(0xFFE08A8A) : danger;
 }
