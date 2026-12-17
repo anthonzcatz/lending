@@ -12,6 +12,7 @@ import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
 import 'package:lending_app/features/loans/application/loan_providers.dart';
 import 'package:lending_app/shared/models/loan.dart';
+import 'package:lending_app/shared/models/payment.dart';
 
 /// CollectionDetailPage — a loan's collection position: header,
 /// outstanding breakdown (principal / interest / penalty), the
@@ -125,7 +126,7 @@ class _Body extends ConsumerWidget {
                 context,
                 'Next due',
                 '${Formatters.date(loan.nextDueDate)}  \u00b7  '
-                '${Formatters.peso(loan.nextDueAmount)}',
+                    '${Formatters.peso(loan.nextDueAmount)}',
               ),
             ],
           ),
@@ -144,6 +145,15 @@ class _Body extends ConsumerWidget {
 
         // ── Upcoming schedule ───────────────────────────────────────
         const AppSectionHeader(title: 'Upcoming schedule'),
+        Padding(
+          padding: const EdgeInsets.only(bottom: AppSpacing.md),
+          child: Text(
+            'Tap an installment to preselect it, then add more installments on the payment screen.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
         schedule.when(
           loading: () => const AppLoadingState(height: 120),
           error: (e, _) => const AppEmptyState(
@@ -151,9 +161,7 @@ class _Body extends ConsumerWidget {
             height: 120,
           ),
           data: (rows) {
-            final upcoming = rows
-                .where((s) => s.balance > 0)
-                .toList()
+            final upcoming = rows.where((s) => s.balance > 0).toList()
               ..sort((a, b) => a.dueDate.compareTo(b.dueDate));
             if (upcoming.isEmpty) {
               return const AppEmptyState(
@@ -186,8 +194,12 @@ class _Body extends ConsumerWidget {
     );
   }
 
-  Widget _row(BuildContext context, String label, String value,
-      {bool emphasize = false}) {
+  Widget _row(
+    BuildContext context,
+    String label,
+    String value, {
+    bool emphasize = false,
+  }) {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
@@ -220,45 +232,59 @@ class _ScheduleRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final status = schedule.isOverdue ? 'overdue' : schedule.status;
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.lg,
-        vertical: AppSpacing.md,
+    return InkWell(
+      onTap: () => context.push(
+        Routes.recordPaymentForLoan(schedule.loanId),
+        extra: [
+          SchedulePaymentAllocation(
+            scheduleId: schedule.id,
+            amount: schedule.balance,
+          ),
+        ],
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.lg,
+          vertical: AppSpacing.md,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Installment ${schedule.installmentNo}',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  Text(
+                    'Due ${Formatters.date(schedule.dueDate)}',
+                    style: theme.textTheme.labelMedium,
+                  ),
+                ],
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(
-                  'Installment ${schedule.installmentNo}',
+                  Formatters.peso(schedule.balance),
                   style: theme.textTheme.titleSmall,
                 ),
                 Text(
-                  'Due ${Formatters.date(schedule.dueDate)}',
-                  style: theme.textTheme.labelMedium,
+                  'of ${Formatters.peso(schedule.amountDue)}',
+                  style: theme.textTheme.labelSmall,
                 ),
               ],
             ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                Formatters.peso(schedule.balance),
-                style: theme.textTheme.titleSmall,
-              ),
-              Text(
-                'of ${Formatters.peso(schedule.amountDue)}',
-                style: theme.textTheme.labelSmall,
-              ),
-            ],
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          AppStatusBadge(status: status),
-        ],
+            const SizedBox(width: AppSpacing.sm),
+            AppStatusBadge(status: status),
+            const SizedBox(width: AppSpacing.xs),
+            Icon(Icons.add_card_outlined, size: 18, color: scheme.primary),
+          ],
+        ),
       ),
     );
   }

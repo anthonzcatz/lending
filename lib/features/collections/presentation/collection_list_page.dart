@@ -15,6 +15,7 @@ import 'package:lending_app/core/widgets/app_pagination.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
 import '../../../core/widgets/app_skeleton.dart';
 import 'package:lending_app/features/collections/application/collection_providers.dart';
+import 'package:lending_app/shared/models/payment.dart';
 
 /// CollectionListPage — accounts due for collection: debounced search,
 /// due-window filter, pagination, pull-to-refresh and a per-row
@@ -127,6 +128,7 @@ class _DueTile extends StatelessWidget {
     final borrower = _str(row, const ['borrower_name', 'borrower', 'name']);
     final loanNo = _str(row, const ['loan_no', 'loan', 'reference_no']);
     final loanId = _id(row, const ['loan_id']);
+    final scheduleId = _id(row, const ['id', 'schedule_id']);
     final dueDate = _date(row, const ['due_date', 'due', 'next_due_date']);
     final amountDue = _amt(row, const ['amount_due', 'due_amount', 'amount']);
     final daysOverdue = _id(row, const ['days_overdue', 'days_late']);
@@ -183,7 +185,17 @@ class _DueTile extends StatelessWidget {
               tooltip: 'Record payment',
               onPressed: loanId == 0
                   ? null
-                  : () => context.push('${Routes.recordPayment}?loan=$loanId'),
+                  : () => context.push(
+                      Routes.recordPaymentForLoan(loanId),
+                      extra: scheduleId > 0 && amountDue > 0
+                          ? [
+                              SchedulePaymentAllocation(
+                                scheduleId: scheduleId,
+                                amount: amountDue,
+                              ),
+                            ]
+                          : null,
+                    ),
             ),
             Icon(Icons.chevron_right, size: 18, color: scheme.onSurfaceVariant),
           ],

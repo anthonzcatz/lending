@@ -15,6 +15,7 @@ import 'package:lending_app/core/widgets/app_dialogs.dart';
 import 'package:lending_app/core/widgets/app_entity_picker.dart';
 import 'package:lending_app/core/widgets/app_fields.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
+import 'package:lending_app/core/widgets/schedule_installment_tile.dart';
 import 'package:lending_app/features/collections/application/collection_providers.dart';
 import 'package:lending_app/features/collections/data/collection_repository.dart';
 import 'package:lending_app/features/loans/application/loan_providers.dart';
@@ -66,15 +67,45 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
   bool _posting = false;
   bool _dirty = false;
   String? _error;
-  List<SchedulePaymentAllocation> _scheduleAllocations = [];
+  final Map<int, TextEditingController> _installmentControllers = {};
 
   int? get _loanId => _loan?.id;
   double? get _amount => double.tryParse(_amountCtrl.text.replaceAll(',', ''));
-  bool get _hasTargetedAllocations => _scheduleAllocations.isNotEmpty;
-  double get _selectedScheduleTotal => _scheduleAllocations.fold<double>(
-    0,
-    (sum, allocation) => sum + allocation.amount,
-  );
+  bool get _hasTargetedAllocations => _installmentControllers.isNotEmpty;
+  double get _selectedScheduleTotal {
+    var total = 0.0;
+    for (final controller in _installmentControllers.values) {
+      final amount = double.tryParse(controller.text);
+      if (amount != null && amount > 0) total += amount;
+    }
+    return double.parse(total.toStringAsFixed(2));
+  }
+
+  List<SchedulePaymentAllocation> _allocationPayload(
+    List<LoanSchedule> scheduleRows,
+  ) {
+    final installmentOrder = {
+      for (final row in scheduleRows) row.id: row.installmentNo,
+    };
+    final entries = _installmentControllers.entries.toList()
+      ..sort((a, b) {
+        final orderComparison = (installmentOrder[a.key] ?? 1 << 30).compareTo(
+          installmentOrder[b.key] ?? 1 << 30,
+        );
+        return orderComparison != 0 ? orderComparison : a.key.compareTo(b.key);
+      });
+
+    return [
+      for (final entry in entries)
+        if ((double.tryParse(entry.value.text) ?? 0) > 0)
+          SchedulePaymentAllocation(
+            scheduleId: entry.key,
+            amount: double.parse(
+              double.parse(entry.value.text).toStringAsFixed(2),
+            ),
+          ),
+    ];
+  }
 
   bool get _canPost =>
       _preview != null &&
@@ -85,25 +116,45 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
   @override
   void initState() {
     super.initState();
-    _scheduleAllocations = List.of(widget.initialScheduleAllocations);
+    for (final allocation in widget.initialScheduleAllocations) {
+      _installmentControllers[allocation.scheduleId] =
+          _createInstallmentController(allocation.amount);
+    }
     if (widget.loanId != null) _loadPreselectedLoan();
     for (final c in [_amountCtrl, _notesCtrl]) {
       c.addListener(() => _dirty = true);
     }
   }
 
+  TextEditingController _createInstallmentController(double amount) {
+    final controller = TextEditingController(text: amount.toStringAsFixed(2));
+    controller.addListener(_onInstallmentAmountChanged);
+    return controller;
+  }
+
+  void _onInstallmentAmountChanged() {
+    if (!mounted) return;
+    _dirty = true;
+    _preview = null;
+    _previewLoanId = null;
+    _previewAmount = null;
+    _updateTargetedAmount();
+    setState(() {});
+  }
+
+  void _updateTargetedAmount() {
+    if (!_hasTargetedAllocations) return;
+    final total = _selectedScheduleTotal + (_loan?.outstandingPenalty ?? 0);
+    _amountCtrl.text = total.toStringAsFixed(2);
+  }
+
   Future<void> _loadPreselectedLoan() async {
     try {
-      final loan = await ref
-          .read(loanRepositoryProvider)
-          .detail(widget.loanId!);
+      final loan = await ref.read(loanDetailProvider(widget.loanId!).future);
       if (mounted) {
         setState(() {
           _loan = loan;
-          if (_hasTargetedAllocations) {
-            final total = _selectedScheduleTotal + loan.outstandingPenalty;
-            _amountCtrl.text = total.toStringAsFixed(2);
-          }
+          _updateTargetedAmount();
         });
         _dirty = false;
       }
@@ -130,7 +181,66 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
     for (final c in [_amountCtrl, _notesCtrl]) {
       c.dispose();
     }
+    for (final controller in _installmentControllers.values) {
+      controller.dispose();
+    }
     super.dispose();
+  }
+
+  void _setInstallmentSelected(LoanSchedule row, bool selected) {
+    if (selected) {
+      _installmentControllers[row.id] ??= _createInstallmentController(
+        row.balance,
+      );
+    } else {
+      _installmentControllers.remove(row.id)?.dispose();
+    }
+
+    if (_installmentControllers.isEmpty) {
+      _amountCtrl.clear();
+    } else {
+      _updateTargetedAmount();
+    }
+    _preview = null;
+    _previewLoanId = null;
+    _previewAmount = null;
+    _dirty = true;
+    setState(() {});
+  }
+
+  void _setFullInstallmentAmount(LoanSchedule row) {
+    final controller = _installmentControllers[row.id];
+    if (controller == null) return;
+    controller.text = row.balance.toStringAsFixed(2);
+  }
+
+  void _selectAllInstallments(List<LoanSchedule> rows) {
+    for (final row in rows) {
+      if (row.balance > 0.005) {
+        _installmentControllers[row.id] ??= _createInstallmentController(
+          row.balance,
+        );
+      }
+    }
+    _updateTargetedAmount();
+    _preview = null;
+    _previewLoanId = null;
+    _previewAmount = null;
+    _dirty = true;
+    setState(() {});
+  }
+
+  void _clearInstallmentSelections() {
+    for (final controller in _installmentControllers.values) {
+      controller.dispose();
+    }
+    _installmentControllers.clear();
+    _amountCtrl.clear();
+    _preview = null;
+    _previewLoanId = null;
+    _previewAmount = null;
+    _dirty = true;
+    setState(() {});
   }
 
   void _invalidatePreview() {
@@ -143,21 +253,44 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
     }
   }
 
+  bool _hasValidInstallmentSelections(List<LoanSchedule> scheduleRows) {
+    if (!_hasTargetedAllocations) return true;
+    final rowsById = {for (final row in scheduleRows) row.id: row};
+
+    for (final entry in _installmentControllers.entries) {
+      final amount = double.tryParse(entry.value.text);
+      final row = rowsById[entry.key];
+      if (amount == null || amount < 0.01) return false;
+      if (scheduleRows.isNotEmpty && row == null) return false;
+      if (row != null && amount > row.balance + 0.005) return false;
+    }
+    return true;
+  }
+
   Future<void> _previewAllocation() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    final scheduleRows =
+        ref.read(loanScheduleProvider(_loanId!)).valueOrNull ??
+        const <LoanSchedule>[];
+    if (!_hasValidInstallmentSelections(scheduleRows)) {
+      setState(() {
+        _error =
+            'Check the selected installment amounts. Each amount must be above zero and no more than its remaining balance.';
+      });
+      return;
+    }
     setState(() {
       _previewing = true;
       _error = null;
     });
     try {
+      final allocations = _allocationPayload(scheduleRows);
       final preview = await ref
           .read(collectionRepositoryProvider)
           .previewAllocation(
             loanId: _loanId!,
             amount: _amount!,
-            scheduleAllocations: _hasTargetedAllocations
-                ? _scheduleAllocations
-                : null,
+            scheduleAllocations: _hasTargetedAllocations ? allocations : null,
           );
       setState(() {
         if (_hasTargetedAllocations && preview.scheduleAllocations.isEmpty) {
@@ -196,6 +329,10 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
       _error = null;
     });
     try {
+      final scheduleRows =
+          ref.read(loanScheduleProvider(_loanId!)).valueOrNull ??
+          const <LoanSchedule>[];
+      final allocations = _allocationPayload(scheduleRows);
       final payment = await ref.read(collectionRepositoryProvider).record({
         'loan_id': _loanId,
         'amount': _amount,
@@ -203,7 +340,7 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
         'paid_at': DateFormat('yyyy-MM-dd').format(_paidAt),
         'notes': _notesCtrl.text.trim(),
         if (_hasTargetedAllocations)
-          'schedule_allocations': _scheduleAllocations
+          'schedule_allocations': allocations
               .map((allocation) => allocation.toJson())
               .toList(),
       });
@@ -227,10 +364,10 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
     // Keep the loan number handy for the confirmation dialog.
     final loanId = _loanId;
     if (loanId != null) ref.watch(loanDetailProvider(loanId));
-    final scheduleRows = loanId == null
-        ? const <LoanSchedule>[]
-        : ref.watch(loanScheduleProvider(loanId)).valueOrNull ??
-              const <LoanSchedule>[];
+    final scheduleAsync = loanId == null
+        ? null
+        : ref.watch(loanScheduleProvider(loanId));
+    final scheduleRows = scheduleAsync?.valueOrNull ?? const <LoanSchedule>[];
     final scheme = Theme.of(context).colorScheme;
 
     return PopScope(
@@ -293,7 +430,10 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
                   _invalidatePreview();
                   setState(() {
                     if (l.id != _loan?.id) {
-                      _scheduleAllocations = [];
+                      for (final controller in _installmentControllers.values) {
+                        controller.dispose();
+                      }
+                      _installmentControllers.clear();
                       _amountCtrl.clear();
                     }
                     _loan = l;
@@ -302,8 +442,21 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
                 },
                 validator: (v) => v == null ? 'Loan is required' : null,
               ),
+              if (loanId != null && scheduleAsync != null) ...[
+                const SizedBox(height: AppSpacing.lg),
+                _InstallmentSelectionCard(
+                  schedule: scheduleAsync,
+                  controllers: _installmentControllers,
+                  onSelected: _setInstallmentSelected,
+                  onUseFullAmount: _setFullInstallmentAmount,
+                  onSelectAll: _selectAllInstallments,
+                  onClear: _clearInstallmentSelections,
+                  onRetry: () => ref.invalidate(loanScheduleProvider(loanId)),
+                ),
+              ],
               const SizedBox(height: AppSpacing.lg),
               AppTextField(
+                key: const ValueKey('payment-total-amount'),
                 label: _hasTargetedAllocations ? 'Total payment' : 'Amount',
                 required: true,
                 controller: _amountCtrl,
@@ -318,14 +471,14 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
               if (_hasTargetedAllocations) ...[
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  'Calculated from the selected installments and any outstanding penalties. Partial amounts were set on the schedule.',
+                  'Calculated from the selected installments plus any outstanding penalties. Edit installment amounts above for partial payments.',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
                 ),
                 const SizedBox(height: AppSpacing.md),
                 _SelectedInstallmentsCard(
-                  allocations: _scheduleAllocations,
+                  allocations: _allocationPayload(scheduleRows),
                   schedules: scheduleRows,
                   penalty: _loan?.outstandingPenalty ?? 0,
                 ),
@@ -391,6 +544,146 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _InstallmentSelectionCard extends StatelessWidget {
+  const _InstallmentSelectionCard({
+    required this.schedule,
+    required this.controllers,
+    required this.onSelected,
+    required this.onUseFullAmount,
+    required this.onSelectAll,
+    required this.onClear,
+    required this.onRetry,
+  });
+
+  final AsyncValue<List<LoanSchedule>> schedule;
+  final Map<int, TextEditingController> controllers;
+  final void Function(LoanSchedule row, bool selected) onSelected;
+  final void Function(LoanSchedule row) onUseFullAmount;
+  final void Function(List<LoanSchedule> rows) onSelectAll;
+  final VoidCallback onClear;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.lg,
+              AppSpacing.lg,
+              AppSpacing.md,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Installments', style: theme.textTheme.titleSmall),
+                const SizedBox(height: AppSpacing.xxs),
+                Text(
+                  'Select one or more unpaid installments. Leave all unchecked to use the usual oldest-first allocation.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          schedule.when(
+            loading: () => const Padding(
+              padding: EdgeInsets.all(AppSpacing.xl),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+            error: (error, _) => Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'The installment schedule could not be loaded.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.error,
+                      ),
+                    ),
+                  ),
+                  TextButton(onPressed: onRetry, child: const Text('Retry')),
+                ],
+              ),
+            ),
+            data: (rows) {
+              final unpaidRows =
+                  rows.where((row) => row.balance > 0.005).toList()..sort(
+                    (a, b) => a.installmentNo.compareTo(b.installmentNo),
+                  );
+
+              if (unpaidRows.isEmpty) {
+                return Padding(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  child: Text(
+                    'All installments are paid.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                );
+              }
+
+              return Column(
+                children: [
+                  const Divider(height: 1),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm,
+                    ),
+                    child: Row(
+                      children: [
+                        const Spacer(),
+                        TextButton(
+                          key: const ValueKey('select-all-installments'),
+                          onPressed: () => onSelectAll(unpaidRows),
+                          child: const Text('All unpaid'),
+                        ),
+                        if (controllers.isNotEmpty)
+                          TextButton(
+                            key: const ValueKey('clear-installment-selections'),
+                            onPressed: onClear,
+                            child: const Text('Clear'),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  for (var i = 0; i < unpaidRows.length; i++) ...[
+                    ScheduleInstallmentTile(
+                      row: unpaidRows[i],
+                      selectable: true,
+                      selected: controllers.containsKey(unpaidRows[i].id),
+                      amountController: controllers[unpaidRows[i].id],
+                      onSelected: (selected) =>
+                          onSelected(unpaidRows[i], selected),
+                      onUseFullAmount: () => onUseFullAmount(unpaidRows[i]),
+                    ),
+                    if (i < unpaidRows.length - 1) const Divider(height: 1),
+                  ],
+                ],
+              );
+            },
+          ),
+        ],
       ),
     );
   }
