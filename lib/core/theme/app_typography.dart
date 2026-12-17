@@ -9,10 +9,15 @@ import 'app_colors.dart';
 abstract final class AppTypography {
   static const String fontFamily = 'WorkSans';
 
+  /// WorkSans has no peso-sign glyph (U+20B1) — Roboto does and is
+  /// bundled, so every style falls back to it for missing glyphs.
+  static const List<String> fontFallback = ['Roboto'];
+
   static const TextTheme textTheme = TextTheme(
     // Display 28–32sp
     displayLarge: TextStyle(
       fontFamily: fontFamily,
+      fontFamilyFallback: fontFallback,
       fontSize: 32,
       fontWeight: FontWeight.w700,
       letterSpacing: -0.5,
@@ -21,6 +26,7 @@ abstract final class AppTypography {
     ),
     displayMedium: TextStyle(
       fontFamily: fontFamily,
+      fontFamilyFallback: fontFallback,
       fontSize: 28,
       fontWeight: FontWeight.w700,
       letterSpacing: -0.4,
@@ -30,6 +36,7 @@ abstract final class AppTypography {
     // Page title 22–26sp
     headlineLarge: TextStyle(
       fontFamily: fontFamily,
+      fontFamilyFallback: fontFallback,
       fontSize: 26,
       fontWeight: FontWeight.w700,
       letterSpacing: -0.3,
@@ -38,6 +45,7 @@ abstract final class AppTypography {
     ),
     headlineMedium: TextStyle(
       fontFamily: fontFamily,
+      fontFamilyFallback: fontFallback,
       fontSize: 22,
       fontWeight: FontWeight.w700,
       letterSpacing: -0.2,
@@ -47,6 +55,7 @@ abstract final class AppTypography {
     // Section heading 17–20sp
     headlineSmall: TextStyle(
       fontFamily: fontFamily,
+      fontFamilyFallback: fontFallback,
       fontSize: 20,
       fontWeight: FontWeight.w600,
       letterSpacing: -0.1,
@@ -55,6 +64,7 @@ abstract final class AppTypography {
     ),
     titleLarge: TextStyle(
       fontFamily: fontFamily,
+      fontFamilyFallback: fontFallback,
       fontSize: 17,
       fontWeight: FontWeight.w600,
       height: 1.3,
@@ -63,6 +73,7 @@ abstract final class AppTypography {
     // Card heading 14–16sp
     titleMedium: TextStyle(
       fontFamily: fontFamily,
+      fontFamilyFallback: fontFallback,
       fontSize: 16,
       fontWeight: FontWeight.w600,
       height: 1.3,
@@ -70,6 +81,7 @@ abstract final class AppTypography {
     ),
     titleSmall: TextStyle(
       fontFamily: fontFamily,
+      fontFamilyFallback: fontFallback,
       fontSize: 14,
       fontWeight: FontWeight.w600,
       height: 1.3,
@@ -78,6 +90,7 @@ abstract final class AppTypography {
     // Body 14–16sp
     bodyLarge: TextStyle(
       fontFamily: fontFamily,
+      fontFamilyFallback: fontFallback,
       fontSize: 16,
       fontWeight: FontWeight.w400,
       height: 1.45,
@@ -85,6 +98,7 @@ abstract final class AppTypography {
     ),
     bodyMedium: TextStyle(
       fontFamily: fontFamily,
+      fontFamilyFallback: fontFallback,
       fontSize: 14,
       fontWeight: FontWeight.w400,
       height: 1.45,
@@ -93,6 +107,7 @@ abstract final class AppTypography {
     // Supporting 12–13sp
     bodySmall: TextStyle(
       fontFamily: fontFamily,
+      fontFamilyFallback: fontFallback,
       fontSize: 13,
       fontWeight: FontWeight.w400,
       height: 1.4,
@@ -100,6 +115,7 @@ abstract final class AppTypography {
     ),
     labelLarge: TextStyle(
       fontFamily: fontFamily,
+      fontFamilyFallback: fontFallback,
       fontSize: 14,
       fontWeight: FontWeight.w600,
       letterSpacing: 0.1,
@@ -108,6 +124,7 @@ abstract final class AppTypography {
     // Small metadata 11–12sp
     labelMedium: TextStyle(
       fontFamily: fontFamily,
+      fontFamilyFallback: fontFallback,
       fontSize: 12,
       fontWeight: FontWeight.w500,
       letterSpacing: 0.1,
@@ -115,6 +132,7 @@ abstract final class AppTypography {
     ),
     labelSmall: TextStyle(
       fontFamily: fontFamily,
+      fontFamilyFallback: fontFallback,
       fontSize: 11,
       fontWeight: FontWeight.w500,
       letterSpacing: 0.15,
@@ -126,6 +144,7 @@ abstract final class AppTypography {
   static TextStyle amount(BuildContext context, {double size = 20}) {
     return TextStyle(
       fontFamily: fontFamily,
+      fontFamilyFallback: fontFallback,
       fontSize: size,
       fontWeight: FontWeight.w700,
       letterSpacing: -0.2,
@@ -137,6 +156,7 @@ abstract final class AppTypography {
   static TextStyle amountSecondary(BuildContext context, {double size = 14}) {
     return TextStyle(
       fontFamily: fontFamily,
+      fontFamilyFallback: fontFallback,
       fontSize: size,
       fontWeight: FontWeight.w600,
       fontFeatures: const [FontFeature.tabularFigures()],

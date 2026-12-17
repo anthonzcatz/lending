@@ -24,6 +24,7 @@ abstract final class AppTheme {
           : AppColors.darkBackground,
       textTheme: textTheme,
       fontFamily: AppTypography.fontFamily,
+      fontFamilyFallback: AppTypography.fontFallback,
       appBarTheme: AppComponentThemes.appBar(scheme, textTheme),
       cardTheme: AppComponentThemes.card(scheme),
       elevatedButtonTheme: AppComponentThemes.elevatedButton(scheme),

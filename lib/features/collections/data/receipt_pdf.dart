@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import 'package:lending_app/core/pdf/pdf_branding.dart';
 import 'package:lending_app/core/utils/formatters.dart';
 import 'package:lending_app/shared/models/payment.dart';
 
@@ -12,7 +13,7 @@ import 'package:lending_app/shared/models/payment.dart';
 /// printing as well as full-page output.
 Future<Uint8List> buildReceiptPdf(
   Payment payment, {
-  required String organizationName,
+  required PdfBranding branding,
 }) async {
   final doc = pw.Document();
 
@@ -79,15 +80,12 @@ Future<Uint8List> buildReceiptPdf(
     pw.Page(
       pageFormat: PdfPageFormat.a5,
       margin: const pw.EdgeInsets.all(32),
+      theme: branding.theme,
       build: (context) => pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.stretch,
         children: [
           // ── Header ─────────────────────────────────────────────
-          pw.Text(
-            organizationName.isEmpty ? 'Lending Office' : organizationName,
-            textAlign: pw.TextAlign.center,
-            style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold),
-          ),
+          branding.letterhead(),
           pw.SizedBox(height: 2),
           pw.Text(
             'OFFICIAL RECEIPT',

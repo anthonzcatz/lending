@@ -48,6 +48,36 @@ class SettingsRepository {
     );
   }
 
+  /// Uploads a new organization logo; returns the storage path.
+  Future<String?> uploadLogo({
+    required List<int> bytes,
+    required String filename,
+  }) async {
+    final res = await _ref.read(apiClientProvider).postMultipart(
+      '/settings/organization/logo',
+      bytes: bytes,
+      filename: filename,
+    );
+    return (res as Map?)?['data']?['logo_url'] as String?;
+  }
+
+  Future<void> removeLogo() async {
+    await _ref.read(apiClientProvider).delete('/settings/organization/logo');
+  }
+
+  /// Raw logo bytes for the caller's own organization — used for
+  /// in-app preview and for embedding into generated PDFs. Returns
+  /// null when no logo is set.
+  Future<List<int>?> logoBytes() async {
+    try {
+      return await _ref
+          .read(apiClientProvider)
+          .getBytes('/settings/organization/logo');
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<OrganizationSettings> updateOrganization({
     String? name,
     String? timezone,

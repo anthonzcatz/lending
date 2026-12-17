@@ -112,6 +112,79 @@ class SettingsController extends Controller
         ]];
     }
 
+    /**
+     * Upload or replace the organization logo. Stored on the private
+     * disk and served through the API so org isolation holds (§A7).
+     */
+    public function uploadLogo(Request $request)
+    {
+        $this->authorizeSettings($request);
+
+        $request->validate([
+            'file' => ['required', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
+        ]);
+
+        $org = $request->user()->organization;
+
+        if ($org->logo_path) {
+            \Illuminate\Support\Facades\Storage::disk('local')->delete($org->logo_path);
+        }
+
+        $ext = $request->file('file')->getClientOriginalExtension();
+        $path = $request->file('file')->storeAs(
+            "org/{$org->id}",
+            'logo.' . strtolower($ext),
+            'local',
+        );
+        $org->update(['logo_path' => $path]);
+
+        ActivityLog::record('organization.logo_updated', 'organization', $org->id, [
+            'size_bytes' => $request->file('file')->getSize(),
+        ]);
+
+        return ['data' => ['logo_url' => $path]];
+    }
+
+    public function removeLogo(Request $request)
+    {
+        $this->authorizeSettings($request);
+
+        $org = $request->user()->organization;
+        if ($org->logo_path) {
+            \Illuminate\Support\Facades\Storage::disk('local')->delete($org->logo_path);
+            $org->update(['logo_path' => null]);
+            ActivityLog::record('organization.logo_removed', 'organization', $org->id);
+        }
+
+        return ['data' => ['logo_url' => null]];
+    }
+
+    /**
+     * Stream the logo binary — authenticated so it stays org-scoped.
+     * Clients embed it into PDFs or render it via Image.memory.
+     */
+    public function logo(Request $request)
+    {
+        $org = $request->user()->organization;
+        abort_unless($org->logo_path, 404);
+
+        $disk = \Illuminate\Support\Facades\Storage::disk('local');
+        abort_unless($disk->exists($org->logo_path), 404);
+
+        $ext = strtolower(pathinfo($org->logo_path, PATHINFO_EXTENSION));
+        $mime = [
+            'png' => 'image/png',
+            'jpg' => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'webp' => 'image/webp',
+        ][$ext] ?? 'application/octet-stream';
+
+        return response($disk->get($org->logo_path), 200, [
+            'Content-Type' => $mime,
+            'Cache-Control' => 'private, max-age=300',
+        ]);
+    }
+
     private function authorizeSettings(Request $request): void
     {
         $permissions = $request->user()->resolvedPermissions();

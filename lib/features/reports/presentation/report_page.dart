@@ -11,7 +11,11 @@ import 'package:lending_app/core/widgets/app_fields.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_pagination.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
+import 'package:lending_app/core/pdf/pdf_branding.dart';
+import 'package:lending_app/features/reports/data/report_pdf.dart';
 import 'package:lending_app/features/reports/data/report_repository.dart';
+import 'package:lending_app/features/settings/data/settings_repository.dart';
+import 'package:printing/printing.dart';
 
 /// ReportPage — reusable report runner. Date range + run button,
 /// summary cards, dynamic data table built from row keys and
@@ -48,6 +52,7 @@ class _ReportPageState extends ConsumerState<ReportPage> {
   bool _loading = false;
   String? _error;
   Map<String, dynamic>? _payload;
+  bool _exporting = false;
 
   bool _moneyLabel(String label) {
     final lower = label.toLowerCase();
@@ -95,17 +100,10 @@ class _ReportPageState extends ConsumerState<ReportPage> {
       title: widget.title,
       actions: [
         IconButton(
-          tooltip: 'Export',
+          tooltip: 'Export PDF',
           icon: const Icon(Icons.download_outlined),
-          onPressed: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text(
-                  'Export will download a file when the API supports it',
-                ),
-              ),
-            );
-          },
+          onPressed:
+              _payload == null || _exporting ? null : _export,
         ),
       ],
       child: Column(
@@ -157,6 +155,98 @@ class _ReportPageState extends ConsumerState<ReportPage> {
         ],
       ),
     );
+  }
+
+  /// Exports the full report — every page, not just the one on
+  /// screen — as a branded PDF, then offers print or share.
+  Future<void> _export() async {
+    setState(() => _exporting = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final repo = ref.read(reportRepositoryProvider);
+      final iso = _iso;
+
+      // Collect rows across all pages (capped to keep memory sane).
+      final allRows = <Map<String, dynamic>>[];
+      var summaryRows = <Map<String, dynamic>>[];
+      var page = 1;
+      while (true) {
+        final payload = await repo.run(
+          widget.type,
+          from: _from == null ? null : iso.format(_from!),
+          to: _to == null ? null : iso.format(_to!),
+          page: page,
+        );
+        if (page == 1) summaryRows = repo.summaryOf(payload);
+        final rows = repo.rowsOf(payload);
+        allRows.addAll(rows.items);
+        if (page >= rows.lastPage || allRows.length >= 500) break;
+        page++;
+      }
+
+      final branding = await PdfBranding.load(
+        ref.read(settingsRepositoryProvider),
+      );
+
+      final rangeLabel = (_from == null && _to == null)
+          ? 'All dates'
+          : 'From ${_from == null ? 'start' : iso.format(_from!)}'
+              ' to ${_to == null ? 'today' : iso.format(_to!)}';
+
+      final bytes = await buildReportPdf(
+        branding: branding,
+        title: widget.title,
+        dateRangeLabel: rangeLabel,
+        summary: summaryRows,
+        rows: allRows,
+        formatValue: _formatValue,
+      );
+
+      if (!mounted) return;
+      final action = await showModalBottomSheet<String>(
+        context: context,
+        builder: (sheetContext) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.print_outlined),
+                title: const Text('Print'),
+                subtitle: const Text('Open the system print preview'),
+                onTap: () => Navigator.of(sheetContext).pop('print'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.share_outlined),
+                title: const Text('Share PDF'),
+                subtitle: const Text('Send or save the file'),
+                onTap: () => Navigator.of(sheetContext).pop('share'),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      if (action == 'print') {
+        await Printing.layoutPdf(
+          name: widget.title,
+          onLayout: (_) async => bytes,
+        );
+      } else if (action == 'share') {
+        await Printing.sharePdf(
+          bytes: bytes,
+          filename:
+              '${widget.type}-report-${DateTime.now().millisecondsSinceEpoch}.pdf',
+        );
+      }
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (e) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Export failed — please try again')),
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
   }
 
   Widget _results(

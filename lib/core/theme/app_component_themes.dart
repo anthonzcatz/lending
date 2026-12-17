@@ -43,6 +43,7 @@ abstract final class AppComponentThemes {
         shape: const RoundedRectangleBorder(borderRadius: AppRadius.buttonRadius),
         textStyle: const TextStyle(
           fontFamily: AppTypography.fontFamily,
+          fontFamilyFallback: AppTypography.fontFallback,
           fontSize: 15,
           fontWeight: FontWeight.w600,
         ),
@@ -61,6 +62,7 @@ abstract final class AppComponentThemes {
         shape: const RoundedRectangleBorder(borderRadius: AppRadius.buttonRadius),
         textStyle: const TextStyle(
           fontFamily: AppTypography.fontFamily,
+          fontFamilyFallback: AppTypography.fontFallback,
           fontSize: 15,
           fontWeight: FontWeight.w600,
         ),
@@ -76,6 +78,7 @@ abstract final class AppComponentThemes {
         shape: const RoundedRectangleBorder(borderRadius: AppRadius.buttonRadius),
         textStyle: const TextStyle(
           fontFamily: AppTypography.fontFamily,
+          fontFamilyFallback: AppTypography.fontFallback,
           fontSize: 14,
           fontWeight: FontWeight.w600,
         ),
@@ -98,11 +101,13 @@ abstract final class AppComponentThemes {
       ),
       hintStyle: TextStyle(
         fontFamily: AppTypography.fontFamily,
+        fontFamilyFallback: AppTypography.fontFallback,
         fontSize: 14,
         color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
       ),
       labelStyle: TextStyle(
         fontFamily: AppTypography.fontFamily,
+        fontFamilyFallback: AppTypography.fontFallback,
         fontSize: 14,
         color: scheme.onSurfaceVariant,
       ),
@@ -123,6 +128,7 @@ abstract final class AppComponentThemes {
       labelTextStyle: WidgetStatePropertyAll(
         TextStyle(
           fontFamily: AppTypography.fontFamily,
+          fontFamilyFallback: AppTypography.fontFallback,
           fontSize: 12,
           fontWeight: FontWeight.w600,
           color: scheme.onSurface,
@@ -143,12 +149,14 @@ abstract final class AppComponentThemes {
           IconThemeData(color: scheme.onSurfaceVariant, size: 22),
       selectedLabelTextStyle: TextStyle(
         fontFamily: AppTypography.fontFamily,
+        fontFamilyFallback: AppTypography.fontFallback,
         fontSize: 12,
         fontWeight: FontWeight.w600,
         color: scheme.primary,
       ),
       unselectedLabelTextStyle: TextStyle(
         fontFamily: AppTypography.fontFamily,
+        fontFamilyFallback: AppTypography.fontFallback,
         fontSize: 12,
         color: scheme.onSurfaceVariant,
       ),
@@ -163,6 +171,7 @@ abstract final class AppComponentThemes {
       ),
       titleTextStyle: const TextStyle(
         fontFamily: AppTypography.fontFamily,
+        fontFamilyFallback: AppTypography.fontFallback,
         fontSize: 18,
         fontWeight: FontWeight.w600,
         color: AppColors.textPrimary,
@@ -184,6 +193,7 @@ abstract final class AppComponentThemes {
       selectedColor: scheme.primaryContainer,
       labelStyle: const TextStyle(
         fontFamily: AppTypography.fontFamily,
+        fontFamilyFallback: AppTypography.fontFallback,
         fontSize: 13,
         fontWeight: FontWeight.w500,
       ),
@@ -206,6 +216,7 @@ abstract final class AppComponentThemes {
       backgroundColor: scheme.inverseSurface,
       contentTextStyle: TextStyle(
         fontFamily: AppTypography.fontFamily,
+        fontFamilyFallback: AppTypography.fontFallback,
         fontSize: 14,
         color: scheme.onInverseSurface,
       ),
@@ -220,11 +231,13 @@ abstract final class AppComponentThemes {
       indicatorColor: scheme.primary,
       labelStyle: const TextStyle(
         fontFamily: AppTypography.fontFamily,
+        fontFamilyFallback: AppTypography.fontFallback,
         fontSize: 14,
         fontWeight: FontWeight.w600,
       ),
       unselectedLabelStyle: const TextStyle(
         fontFamily: AppTypography.fontFamily,
+        fontFamilyFallback: AppTypography.fontFallback,
         fontSize: 14,
         fontWeight: FontWeight.w500,
       ),

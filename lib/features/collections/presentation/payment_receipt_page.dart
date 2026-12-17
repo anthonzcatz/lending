@@ -11,6 +11,7 @@ import 'package:lending_app/core/widgets/app_buttons.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
 import 'package:lending_app/features/collections/application/collection_providers.dart';
+import 'package:lending_app/core/pdf/pdf_branding.dart';
 import 'package:lending_app/features/collections/data/receipt_pdf.dart';
 import 'package:lending_app/features/settings/data/settings_repository.dart';
 import 'package:lending_app/shared/models/payment.dart';
@@ -46,15 +47,10 @@ class PaymentReceiptPage extends ConsumerWidget {
   }
 }
 
-/// Resolves the org display name once for PDF headers, falling back
-/// to a neutral label when settings can't be loaded.
-Future<String> _organizationName(WidgetRef ref) async {
-  try {
-    final org = await ref.read(settingsRepositoryProvider).organization();
-    return org.name;
-  } catch (_) {
-    return '';
-  }
+/// Loads shared PDF branding (org name, logo, embedded fonts) once
+/// per print/share action.
+Future<PdfBranding> _branding(WidgetRef ref) {
+  return PdfBranding.load(ref.read(settingsRepositoryProvider));
 }
 
 class _Body extends ConsumerWidget {
@@ -63,18 +59,18 @@ class _Body extends ConsumerWidget {
   final Payment payment;
 
   Future<void> _print(WidgetRef ref) async {
-    final orgName = await _organizationName(ref);
+    final branding = await _branding(ref);
     await Printing.layoutPdf(
       name: payment.receiptNo.isEmpty
           ? 'receipt-${payment.id}'
           : payment.receiptNo,
-      onLayout: (_) => buildReceiptPdf(payment, organizationName: orgName),
+      onLayout: (_) => buildReceiptPdf(payment, branding: branding),
     );
   }
 
   Future<void> _share(WidgetRef ref) async {
-    final orgName = await _organizationName(ref);
-    final bytes = await buildReceiptPdf(payment, organizationName: orgName);
+    final branding = await _branding(ref);
+    final bytes = await buildReceiptPdf(payment, branding: branding);
     await Printing.sharePdf(
       bytes: bytes,
       filename:

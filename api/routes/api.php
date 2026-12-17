@@ -115,6 +115,9 @@ Route::prefix('v1')->group(function () {
         Route::post('/branches', [SettingsController::class, 'storeBranch']);
         Route::put('/branches/{branch}', [SettingsController::class, 'updateBranch']);
         Route::put('/settings/organization', [SettingsController::class, 'updateOrganization']);
+        Route::post('/settings/organization/logo', [SettingsController::class, 'uploadLogo']);
+        Route::delete('/settings/organization/logo', [SettingsController::class, 'removeLogo']);
+        Route::get('/settings/organization/logo', [SettingsController::class, 'logo']);
         Route::get('/settings/organization', [SettingsController::class, 'organization']);
         Route::get('/settings/subscription', [SettingsController::class, 'subscription']);
         Route::get('/settings/config/{section}', [SettingsController::class, 'configuration']);

@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -42,47 +45,7 @@ class OrganizationSettingsPage extends ConsumerWidget {
         data: (org) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              decoration: BoxDecoration(
-                color: scheme.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: scheme.outlineVariant),
-              ),
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    radius: 28,
-                    backgroundColor: scheme.primaryContainer,
-                    backgroundImage: org.logoUrl == null
-                        ? null
-                        : NetworkImage(org.logoUrl!),
-                    child: org.logoUrl == null
-                        ? Icon(
-                            Icons.business_outlined,
-                            color: scheme.onPrimaryContainer,
-                          )
-                        : null,
-                  ),
-                  const SizedBox(width: AppSpacing.lg),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          org.name.isEmpty ? 'Organization' : org.name,
-                          style: theme.textTheme.headlineSmall,
-                        ),
-                        Text(
-                          org.currency,
-                          style: theme.textTheme.labelMedium,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            _LogoCard(org: org),
             const SizedBox(height: AppSpacing.lg),
             Container(
               padding: const EdgeInsets.all(AppSpacing.lg),
@@ -265,6 +228,194 @@ class _OrganizationEditDialogState
           child: Text(_saving ? 'Saving…' : 'Save'),
         ),
       ],
+    );
+  }
+}
+
+/// Logo management card — preview loaded through the authenticated
+/// API (the logo endpoint is org-scoped, so a plain network image
+/// can't load it), with upload and remove actions. The logo appears
+/// on printed receipts and exported reports.
+class _LogoCard extends ConsumerStatefulWidget {
+  const _LogoCard({required this.org});
+
+  final OrganizationSettings org;
+
+  @override
+  ConsumerState<_LogoCard> createState() => _LogoCardState();
+}
+
+class _LogoCardState extends ConsumerState<_LogoCard> {
+  List<int>? _logoBytes;
+  bool _loading = true;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final bytes = await ref.read(settingsRepositoryProvider).logoBytes();
+    if (mounted) {
+      setState(() {
+        _logoBytes = bytes;
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _pickAndUpload() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['png', 'jpg', 'jpeg', 'webp'],
+      withData: true,
+    );
+    final file = result?.files.firstOrNull;
+    if (!mounted) return;
+    if (file == null || file.bytes == null) return;
+    if (file.bytes!.length > 2 * 1024 * 1024) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Logo must be under 2 MB')),
+      );
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await ref.read(settingsRepositoryProvider).uploadLogo(
+            bytes: file.bytes!,
+            filename: file.name,
+          );
+      await _load();
+      ref.invalidate(_organizationProvider);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Logo updated')),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Upload failed: ${e.toString().replaceFirst('Exception: ', '')}',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _remove() async {
+    setState(() => _busy = true);
+    try {
+      await ref.read(settingsRepositoryProvider).removeLogo();
+      await _load();
+      ref.invalidate(_organizationProvider);
+    } catch (_) {
+      // Best-effort — the reload reflects the truth either way.
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final hasLogo = widget.org.logoUrl != null;
+
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: scheme.outlineVariant),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: _loading
+                    ? const Center(
+                        child: SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    : (_logoBytes != null
+                        ? Image.memory(
+                            Uint8List.fromList(_logoBytes!),
+                            fit: BoxFit.contain,
+                          )
+                        : Icon(
+                            Icons.business_outlined,
+                            color: scheme.onSurfaceVariant,
+                          )),
+              ),
+              const SizedBox(width: AppSpacing.lg),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.org.name.isEmpty
+                          ? 'Organization'
+                          : widget.org.name,
+                      style: theme.textTheme.headlineSmall,
+                    ),
+                    Text(
+                      widget.org.currency,
+                      style: theme.textTheme.labelMedium,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            'This logo appears on printed receipts and exported reports.',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              FilledButton.tonalIcon(
+                onPressed: _busy ? null : _pickAndUpload,
+                icon: const Icon(Icons.upload_outlined, size: 18),
+                label: Text(hasLogo ? 'Replace logo' : 'Upload logo'),
+              ),
+              if (hasLogo)
+                TextButton.icon(
+                  onPressed: _busy ? null : _remove,
+                  icon: Icon(
+                    Icons.delete_outline,
+                    size: 18,
+                    color: scheme.error,
+                  ),
+                  label: Text(
+                    'Remove',
+                    style: TextStyle(color: scheme.error),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
