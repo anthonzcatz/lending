@@ -169,7 +169,12 @@ class DatabaseSeeder extends Seeder
                 'term_months' => $term,
                 'status' => $status,
                 'disbursed_at' => in_array($status, ['active', 'settled', 'overdue']) ? $createdAt->toDateString() : null,
-                'maturity_date' => in_array($status, ['active', 'settled', 'overdue']) ? $createdAt->copy()->addMonths($term)->toDateString() : null,
+                'repayment_frequency' => 'monthly',
+                'repayment_day_of_month' => $createdAt->day,
+                'first_payment_date' => $this->monthlyScheduleDate($createdAt, 1)->toDateString(),
+                'maturity_date' => in_array($status, ['active', 'settled', 'overdue'])
+                    ? $this->monthlyScheduleDate($createdAt, $term)->toDateString()
+                    : null,
                 'approved_by' => in_array($status, ['active', 'settled', 'overdue']) ? $admin->id : null,
                 'created_at' => $createdAt,
             ]);
@@ -402,7 +407,7 @@ class DatabaseSeeder extends Seeder
 
         for ($i = 1; $i <= $months; $i++) {
             $principal = $i === $months ? round($balance, 2) : $principalPer;
-            $due = $start->copy()->addMonths($i);
+            $due = $this->monthlyScheduleDate($start, $i);
             $pastDue = $due->isPast();
             $amountDue = $principal + $interestPer;
 
@@ -429,5 +434,14 @@ class DatabaseSeeder extends Seeder
             ]);
             $balance = round($balance - $principal, 2);
         }
+    }
+
+    private function monthlyScheduleDate(Carbon $start, int $monthOffset): Carbon
+    {
+        $month = $start->copy()
+            ->startOfMonth()
+            ->addMonthsNoOverflow($monthOffset);
+
+        return $month->day(min($start->day, $month->daysInMonth));
     }
 }

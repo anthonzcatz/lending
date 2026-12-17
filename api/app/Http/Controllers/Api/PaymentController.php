@@ -19,9 +19,8 @@ class PaymentController extends Controller
         if ($search = $request->string('search')->trim()->toString()) {
             $query->where(function ($q) use ($search) {
                 $q->where('receipt_no', 'like', "%{$search}%")
-                    ->orWhereHas('borrower', fn ($b) =>
-                        $b->where('first_name', 'like', "%{$search}%")
-                            ->orWhere('last_name', 'like', "%{$search}%"));
+                    ->orWhereHas('borrower', fn ($b) => $b->where('first_name', 'like', "%{$search}%")
+                        ->orWhere('last_name', 'like', "%{$search}%"));
             });
         }
         foreach (['method', 'status'] as $filter) {
@@ -50,10 +49,18 @@ class PaymentController extends Controller
         $data = $request->validate([
             'loan_id' => ['required', 'exists:loans,id'],
             'amount' => ['required', 'numeric', 'min:0.01'],
+            'schedule_allocations' => ['sometimes', 'array', 'min:1'],
+            'schedule_allocations.*.schedule_id' => ['required', 'integer', 'distinct'],
+            'schedule_allocations.*.amount' => ['required', 'numeric', 'min:0.01'],
         ]);
 
         $loan = Loan::findOrFail($data['loan_id']);
-        return ['data' => $this->payments->preview($loan, (float) $data['amount'])];
+
+        return ['data' => $this->payments->preview(
+            $loan,
+            (float) $data['amount'],
+            $data['schedule_allocations'] ?? null,
+        )];
     }
 
     public function store(Request $request)
@@ -64,6 +71,9 @@ class PaymentController extends Controller
             'method' => ['nullable', 'in:cash,gcash,bank_transfer,qrph,check'],
             'paid_at' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:1000'],
+            'schedule_allocations' => ['sometimes', 'array', 'min:1'],
+            'schedule_allocations.*.schedule_id' => ['required', 'integer', 'distinct'],
+            'schedule_allocations.*.amount' => ['required', 'numeric', 'min:0.01'],
         ]);
 
         $loan = Loan::findOrFail($data['loan_id']);
@@ -83,6 +93,7 @@ class PaymentController extends Controller
         );
 
         $data = $request->validate(['reason' => ['required', 'string', 'max:500']]);
+
         return ['data' => $this->payments->reverse($payment, $data['reason'], $user->id)];
     }
 }

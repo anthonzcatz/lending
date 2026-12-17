@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart';
 
 import '../../../core/router/routes.dart';
 import '../../../core/theme/app_colors.dart';
@@ -38,8 +37,10 @@ class HomeDashboardPage extends ConsumerWidget {
       ),
     );
     if (picked != null) {
-      ref.read(dashboardFilterProvider.notifier).state =
-          current.copyWith(from: () => picked.start, to: () => picked.end);
+      ref.read(dashboardFilterProvider.notifier).state = current.copyWith(
+        from: () => picked.start,
+        to: () => picked.end,
+      );
     }
   }
 
@@ -58,9 +59,7 @@ class HomeDashboardPage extends ConsumerWidget {
       LayoutClass.expanded => 4,
     };
 
-    final rangeLabel = filter.from == null
-        ? 'All time'
-        : '${DateFormat('MMM d').format(filter.from!)} \u2013 ${DateFormat('MMM d, yyyy').format(filter.to ?? filter.from!)}';
+    final rangeLabel = Formatters.dateRange(filter.from, filter.to);
 
     return Scaffold(
       body: SafeArea(
@@ -91,13 +90,11 @@ class HomeDashboardPage extends ConsumerWidget {
                             children: [
                               Expanded(
                                 child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.start,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
                                       'Dashboard',
-                                      style:
-                                          theme.textTheme.headlineMedium,
+                                      style: theme.textTheme.headlineMedium,
                                     ),
                                     if (user != null)
                                       Text(
@@ -111,8 +108,7 @@ class HomeDashboardPage extends ConsumerWidget {
                                 tooltip: 'Notifications',
                                 onPressed: () =>
                                     context.push(Routes.notifications),
-                                icon: const Icon(
-                                    Icons.notifications_outlined),
+                                icon: const Icon(Icons.notifications_outlined),
                               ),
                               IconButton(
                                 tooltip: 'Refresh',
@@ -129,17 +125,20 @@ class HomeDashboardPage extends ConsumerWidget {
                             runSpacing: AppSpacing.sm,
                             children: [
                               ActionChip(
-                                avatar:
-                                    const Icon(Icons.date_range, size: 16),
+                                avatar: const Icon(Icons.date_range, size: 16),
                                 label: Text(rangeLabel),
                                 onPressed: () => _pickRange(context, ref),
                               ),
                               branches.when(
                                 data: (list) => PopupMenuButton<int?>(
-                                  onSelected: (v) => ref
-                                      .read(dashboardFilterProvider.notifier)
-                                      .state = filter.copyWith(
-                                      branchId: () => v),
+                                  onSelected: (v) =>
+                                      ref
+                                          .read(
+                                            dashboardFilterProvider.notifier,
+                                          )
+                                          .state = filter.copyWith(
+                                        branchId: () => v,
+                                      ),
                                   itemBuilder: (_) => [
                                     const PopupMenuItem(
                                       value: null,
@@ -153,12 +152,14 @@ class HomeDashboardPage extends ConsumerWidget {
                                   ],
                                   child: Chip(
                                     avatar: const Icon(
-                                        Icons.store_outlined,
-                                        size: 16),
+                                      Icons.store_outlined,
+                                      size: 16,
+                                    ),
                                     label: Text(
                                       branches.value
-                                              ?.where((b) =>
-                                                  b.id == filter.branchId)
+                                              ?.where(
+                                                (b) => b.id == filter.branchId,
+                                              )
                                               .firstOrNull
                                               ?.name ??
                                           'All branches',
@@ -169,11 +170,10 @@ class HomeDashboardPage extends ConsumerWidget {
                                 error: (_, _) => const SizedBox.shrink(),
                               ),
                               ActionChip(
-                                avatar: const Icon(Icons.trending_up,
-                                    size: 16),
+                                avatar: const Icon(Icons.trending_up, size: 16),
                                 label: const Text('Financial overview'),
-                                onPressed: () => context
-                                    .push(Routes.financialOverview),
+                                onPressed: () =>
+                                    context.push(Routes.financialOverview),
                               ),
                             ],
                           ),
@@ -194,13 +194,11 @@ class HomeDashboardPage extends ConsumerWidget {
                         maxWidth: AppDimensions.wideContentMaxWidth,
                       ),
                       child: data.when(
-                        loading: () => AppSkeletonDashboard(
-                          columns: kpiColumns,
-                        ),
+                        loading: () =>
+                            AppSkeletonDashboard(columns: kpiColumns),
                         error: (e, _) => AppErrorState(
                           message: e.toString(),
-                          onRetry: () =>
-                              ref.invalidate(dashboardDataProvider),
+                          onRetry: () => ref.invalidate(dashboardDataProvider),
                           height: 320,
                         ),
                         data: (d) => _DashboardBody(
@@ -248,7 +246,9 @@ class _DashboardBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final capital = data.kpis.where((k) => k.key == 'total_capital').firstOrNull;
+    final capital = data.kpis
+        .where((k) => k.key == 'total_capital')
+        .firstOrNull;
     final cash = data.kpis.where((k) => k.key == 'available_cash').firstOrNull;
     final gridKpis = data.kpis
         .where((k) => k.key != 'total_capital' && k.key != 'available_cash')
@@ -286,22 +286,24 @@ class _DashboardBody extends StatelessWidget {
                       for (var col = 0; col < kpiColumns; col++) ...[
                         if (row * kpiColumns + col < gridKpis.length)
                           Expanded(
-                            child: Builder(builder: (context) {
-                              final kpi = gridKpis[row * kpiColumns + col];
-                              return AppSummaryCard(
-                                label: kpi.label,
-                                value: kpi.value,
-                                delta: kpi.delta,
-                                deltaPositive: kpi.deltaDirection == 'up'
-                                    ? true
-                                    : kpi.deltaDirection == 'down'
-                                        ? false
-                                        : null,
-                                compact: layout == LayoutClass.compact,
-                                format: kpi.format,
-                                icon: _kpiIcons[kpi.key],
-                              );
-                            }),
+                            child: Builder(
+                              builder: (context) {
+                                final kpi = gridKpis[row * kpiColumns + col];
+                                return AppSummaryCard(
+                                  label: kpi.label,
+                                  value: kpi.value,
+                                  delta: kpi.delta,
+                                  deltaPositive: kpi.deltaDirection == 'up'
+                                      ? true
+                                      : kpi.deltaDirection == 'down'
+                                      ? false
+                                      : null,
+                                  compact: layout == LayoutClass.compact,
+                                  format: kpi.format,
+                                  icon: _kpiIcons[kpi.key],
+                                );
+                              },
+                            ),
                           )
                         else
                           const Expanded(child: SizedBox.shrink()),
@@ -325,10 +327,7 @@ class _DashboardBody extends StatelessWidget {
               ? Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      flex: 3,
-                      child: _trendChart(context, data),
-                    ),
+                    Expanded(flex: 3, child: _trendChart(context, data)),
                     const SizedBox(width: AppSpacing.lg),
                     Expanded(flex: 2, child: _portfolioChart(context, data)),
                   ],
@@ -408,11 +407,16 @@ class _DashboardBody extends StatelessWidget {
   }
 
   Widget _trendChart(BuildContext context, DashboardData data) {
-    final series = data.chart('daily_collection_trend') ??
+    final series =
+        data.chart('daily_collection_trend') ??
         data.chart('collection_trend') ??
         (data.charts.isEmpty
             ? const ChartSeries(
-                key: 'none', title: 'Collection trend', type: 'line', points: [])
+                key: 'none',
+                title: 'Collection trend',
+                type: 'line',
+                points: [],
+              )
             : data.charts.first);
     return AppChartContainer(
       title: 'Collection trend',
@@ -424,7 +428,8 @@ class _DashboardBody extends StatelessWidget {
   }
 
   Widget _portfolioChart(BuildContext context, DashboardData data) {
-    final series = data.chart('loan_portfolio_distribution') ??
+    final series =
+        data.chart('loan_portfolio_distribution') ??
         (data.charts.length > 1 ? data.charts[1] : null);
     return AppChartContainer(
       title: 'Portfolio distribution',
@@ -465,8 +470,7 @@ class _DashboardBody extends StatelessWidget {
                   children: [
                     for (final item in items.take(6)) ...[
                       _DashboardTile(item: item),
-                      if (item != items.take(6).last)
-                        const Divider(height: 1),
+                      if (item != items.take(6).last) const Divider(height: 1),
                     ],
                   ],
                 ),

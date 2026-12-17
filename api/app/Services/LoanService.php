@@ -15,36 +15,94 @@ use Illuminate\Support\Facades\DB;
  */
 class LoanService
 {
+    public function __construct(
+        private readonly RepaymentScheduleService $repaymentSchedules,
+    ) {}
+
     /**
      * Approve + disburse a pending loan and generate its amortization
      * schedule (flat or diminishing interest).
      */
-    public function approve(Loan $loan, int $approvedBy): Loan
-    {
+    public function approve(
+        Loan $loan,
+        int $approvedBy,
+        ?string $disbursedAt = null,
+        ?string $firstPaymentDate = null,
+    ): Loan {
         abort_if($loan->status !== 'pending', 422, 'Loan is not pending approval.');
 
-        $loan = DB::transaction(function () use ($loan, $approvedBy) {
-            $disbursed = now()->toDateString();
-            $maturity = Carbon::parse($disbursed)
-                ->addMonths($loan->term_months)
-                ->toDateString();
+        $disbursed = Carbon::parse($disbursedAt ?? now()->toDateString())
+            ->startOfDay();
+        abort_if(
+            $disbursed->isFuture(),
+            422,
+            'The actual release date cannot be in the future.',
+        );
 
-            $loan->update([
+        $frequency = $this->repaymentSchedules->normalizeFrequency(
+            $loan->repayment_frequency,
+        );
+        $requestedFirstPayment = $firstPaymentDate
+            ? Carbon::parse($firstPaymentDate)
+            : ($loan->first_payment_date
+                ? Carbon::parse($loan->first_payment_date)
+                : null);
+        $storedFirstPaymentIsStale = $firstPaymentDate === null
+            && $requestedFirstPayment !== null
+            && $requestedFirstPayment->lessThanOrEqualTo($disbursed);
+        $repaymentDay = $loan->repayment_day_of_month
+            ? (int) $loan->repayment_day_of_month
+            : null;
+        $firstPayment = $storedFirstPaymentIsStale
+            ? $this->repaymentSchedules->nextDateAfterRelease(
+                $disbursed,
+                $frequency,
+                $repaymentDay,
+                $requestedFirstPayment,
+            )
+            : $this->repaymentSchedules->resolveFirstPaymentDate(
+                $disbursed,
+                $frequency,
+                $repaymentDay,
+                $requestedFirstPayment,
+            );
+
+        $loan = DB::transaction(function () use (
+            $loan,
+            $approvedBy,
+            $disbursed,
+            $frequency,
+            $firstPayment,
+        ) {
+            $lockedLoan = Loan::query()
+                ->lockForUpdate()
+                ->findOrFail($loan->id);
+            abort_if(
+                $lockedLoan->status !== 'pending',
+                422,
+                'Loan is not pending approval.',
+            );
+
+            $lockedLoan->update([
                 'status' => 'active',
-                'disbursed_at' => $disbursed,
-                'maturity_date' => $maturity,
+                'disbursed_at' => $disbursed->toDateString(),
+                'first_payment_date' => $firstPayment->toDateString(),
+                'repayment_frequency' => $frequency,
                 'approved_by' => $approvedBy,
-                'outstanding_principal' => $loan->principal,
-                'outstanding_interest' => $loan->interest_amount,
+                'outstanding_principal' => $lockedLoan->principal,
+                'outstanding_interest' => $lockedLoan->interest_amount,
             ]);
 
-            $this->generateSchedule($loan);
+            $this->generateSchedule($lockedLoan);
 
-            app(AccountingPoster::class)->postDisbursement($loan, $approvedBy);
+            app(AccountingPoster::class)->postDisbursement(
+                $lockedLoan,
+                $approvedBy,
+            );
 
-            ActivityLog::record('loan.approved', 'loan', $loan->id);
+            ActivityLog::record('loan.approved', 'loan', $lockedLoan->id);
 
-            return $loan->fresh(['schedules', 'borrower']);
+            return $lockedLoan->fresh(['schedules', 'borrower']);
         });
 
         app(OpsNotifier::class)->notifyOrg(
@@ -65,44 +123,28 @@ class LoanService
         return $loan;
     }
 
-    /**
-     * Equal monthly installments. Flat: total interest spread evenly.
-     * Diminishing: interest on the declining principal balance.
-     */
-    public function generateSchedule(Loan $loan): void
-    {
+    public function generateSchedule(
+        Loan $loan,
+        ?Carbon $scheduleStartDate = null,
+    ): void {
         $loan->schedules()->delete();
+        $plan = $this->repaymentSchedules->build(
+            $loan,
+            $scheduleStartDate
+                ?? Carbon::parse($loan->disbursed_at ?? now()->toDateString()),
+        );
 
-        $months = max(1, (int) $loan->term_months);
-        $principalPer = round($loan->principal / $months, 2);
-        $balance = (float) $loan->principal;
-        $monthlyRate = $loan->interest_rate / 100 / 12;
-        $start = Carbon::parse($loan->disbursed_at ?? now());
+        $loan->update([
+            'first_payment_date' => $plan['first_payment_date'],
+            'maturity_date' => $plan['maturity_date'],
+        ]);
 
-        for ($i = 1; $i <= $months; $i++) {
-            if ($loan->interest_type === 'diminishing') {
-                $interest = round($balance * $monthlyRate, 2);
-                $principal = $principalPer;
-            } else {
-                $interest = round($loan->interest_amount / $months, 2);
-                $principal = $principalPer;
-            }
-
-            // Last installment absorbs rounding residue.
-            if ($i === $months) {
-                $principal = round($balance, 2);
-            }
-
+        foreach ($plan['installments'] as $index => $installment) {
             LoanSchedule::create([
                 'loan_id' => $loan->id,
-                'installment_no' => $i,
-                'due_date' => $start->copy()->addMonths($i)->toDateString(),
-                'principal_due' => $principal,
-                'interest_due' => $interest,
-                'amount_due' => $principal + $interest,
+                'installment_no' => $index + 1,
+                ...$installment,
             ]);
-
-            $balance = round($balance - $principal, 2);
         }
     }
 
@@ -167,6 +209,21 @@ class LoanService
                 ->whereColumn('amount_paid', '<', 'amount_due')
                 ->update(['status' => 'paid', 'amount_paid' => DB::raw('amount_due')]);
 
+            $effectiveDate = now()->startOfDay();
+            $frequency = $this->repaymentSchedules->normalizeFrequency(
+                $loan->repayment_frequency,
+            );
+            $firstPaymentDate = $this->repaymentSchedules->nextDateAfterRelease(
+                $effectiveDate,
+                $frequency,
+                $loan->repayment_day_of_month
+                    ? (int) $loan->repayment_day_of_month
+                    : null,
+                $loan->first_payment_date
+                    ? Carbon::parse($loan->first_payment_date)
+                    : null,
+            );
+
             $loan->update([
                 'principal' => $principal,
                 'interest_rate' => $rate,
@@ -176,12 +233,12 @@ class LoanService
                 'outstanding_interest' => $interest,
                 'term_months' => $termMonths,
                 'status' => 'active',
-                'disbursed_at' => now()->toDateString(),
-                'maturity_date' => now()->addMonths($termMonths)->toDateString(),
+                'first_payment_date' => $firstPaymentDate->toDateString(),
+                'maturity_date' => null,
                 'notes' => trim(($loan->notes ?? '')."\nRestructured: {$reason}"),
             ]);
 
-            $this->generateSchedule($loan);
+            $this->generateSchedule($loan, $effectiveDate);
             ActivityLog::record('loan.restructured', 'loan', $loan->id, [
                 'term_months' => $termMonths,
                 'rate' => $rate,

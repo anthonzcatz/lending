@@ -1,12 +1,16 @@
 import 'package:intl/intl.dart';
 
+import 'api_date.dart';
+
 /// Currency / date / number formatting helpers.
 ///
 /// Currency defaults to Philippine peso — the app's operating currency —
 /// with tabular figures enforced by [AppTypography] on the widget side.
 abstract final class Formatters {
-  static final NumberFormat _peso =
-      NumberFormat.currency(locale: 'en_PH', symbol: '\u20B1');
+  static final NumberFormat _peso = NumberFormat.currency(
+    locale: 'en_PH',
+    symbol: '\u20B1',
+  );
   static final NumberFormat _pesoNoCents = NumberFormat.currency(
     locale: 'en_PH',
     symbol: '\u20B1',
@@ -39,6 +43,7 @@ abstract final class Formatters {
 
   static final DateFormat _date = DateFormat('MMM d, yyyy');
   static final DateFormat _dateShort = DateFormat('MM/dd/yy');
+  static final DateFormat _monthYear = DateFormat('MMM yyyy');
   static final DateFormat _dateTime = DateFormat('MMM d, yyyy \u00b7 h:mm a');
   static final DateFormat _time = DateFormat('h:mm a');
 
@@ -63,16 +68,36 @@ abstract final class Formatters {
   }
 
   /// "Dec 11, 2026" from an ISO-8601 API string.
-  static String apiDate(String? iso) => date(_tryParse(iso));
+  static String apiDate(String? iso) {
+    final trimmed = iso?.trim() ?? '';
+    if (trimmed.length > 10 && !_zeroTime.hasMatch(trimmed)) {
+      return date(_tryParse(iso));
+    }
+    return date(parseApiDate(iso));
+  }
+
   static String apiDateTime(String? iso) => dateTime(_tryParse(iso));
 
+  static String dateRange(DateTime? from, DateTime? to) {
+    if (from == null) return 'All time';
+    if (to == null ||
+        (from.year == to.year &&
+            from.month == to.month &&
+            from.day == to.day)) {
+      return date(from);
+    }
+
+    return '${date(from)} \u2013 ${date(to)}';
+  }
+
   /// Display-safe rendering for generic/raw values (report rows and
-  /// other dynamic tables): date-shaped strings — ISO date, ISO
-  /// datetime, MySQL datetime — are reformatted for readability, every
-  /// other value passes through unchanged.
+  /// chart labels): ISO dates, datetimes, year-month periods and ISO
+  /// weeks are reformatted for readability; other values pass through.
   static final RegExp _dateShape = RegExp(
     r'^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$',
   );
+  static final RegExp _monthShape = RegExp(r'^\d{4}-(0[1-9]|1[0-2])$');
+  static final RegExp _isoWeekShape = RegExp(r'^(\d{4})-W(\d{2})$');
 
   /// Matches an all-zero time component — date-only columns serialized
   /// as UTC midnight must not render a bogus "· 8:00 AM" after local
@@ -86,11 +111,34 @@ abstract final class Formatters {
     if (value is DateTime) return date(value);
     if (value is! String) return value.toString();
     final trimmed = value.trim();
+    if (_monthShape.hasMatch(trimmed)) {
+      final year = int.parse(trimmed.substring(0, 4));
+      final month = int.parse(trimmed.substring(5, 7));
+      return _monthYear.format(DateTime(year, month));
+    }
+    final weekMatch = _isoWeekShape.firstMatch(trimmed);
+    if (weekMatch != null) {
+      final year = int.parse(weekMatch.group(1)!);
+      final week = int.parse(weekMatch.group(2)!);
+      if (week > 0 && week <= 53) {
+        final januaryFourth = DateTime(year, 1, 4);
+        final firstWeekMonday = januaryFourth.subtract(
+          Duration(days: januaryFourth.weekday - 1),
+        );
+        final weekStart = firstWeekMonday.add(Duration(days: (week - 1) * 7));
+        final nextJanuaryFourth = DateTime(year + 1, 1, 4);
+        final nextFirstWeekMonday = nextJanuaryFourth.subtract(
+          Duration(days: nextJanuaryFourth.weekday - 1),
+        );
+        if (weekStart.isBefore(nextFirstWeekMonday)) return date(weekStart);
+      }
+    }
     if (!_dateShape.hasMatch(trimmed)) return value;
+    final isCalendarDate = trimmed.length == 10 || _zeroTime.hasMatch(trimmed);
+    if (isCalendarDate) return date(parseApiDate(trimmed));
     final parsed = DateTime.tryParse(trimmed)?.toLocal();
     if (parsed == null) return value;
-    final hasTime = trimmed.length > 10 && !_zeroTime.hasMatch(trimmed);
-    return hasTime ? dateTime(parsed) : date(parsed);
+    return dateTime(parsed);
   }
 
   static DateTime? _tryParse(String? iso) {

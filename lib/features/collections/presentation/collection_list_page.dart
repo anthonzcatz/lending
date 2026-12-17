@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import 'package:lending_app/core/router/routes.dart';
 import 'package:lending_app/core/theme/app_spacing.dart';
+import 'package:lending_app/core/utils/api_date.dart';
 import 'package:lending_app/core/utils/formatters.dart';
 import 'package:lending_app/core/utils/list_query.dart';
 import 'package:lending_app/core/widgets/app_buttons.dart';
@@ -44,9 +45,8 @@ class CollectionListPage extends ConsumerWidget {
         children: [
           AppSearchField(
             hint: 'Search borrower or loan no.',
-            onChanged: (v) => ref
-                .read(collectionQueryProvider.notifier)
-                .state = query.copyWith(search: v, page: 1),
+            onChanged: (v) => ref.read(collectionQueryProvider.notifier).state =
+                query.copyWith(search: v, page: 1),
           ),
           const SizedBox(height: AppSpacing.md),
           AppFilterPanel(
@@ -58,12 +58,10 @@ class CollectionListPage extends ConsumerWidget {
               ),
             ],
             values: query.filters,
-            onChanged: (v) => ref
-                .read(collectionQueryProvider.notifier)
-                .state = query.copyWith(filters: v, page: 1),
-            onClear: () => ref
-                .read(collectionQueryProvider.notifier)
-                .state = const ListQuery(),
+            onChanged: (v) => ref.read(collectionQueryProvider.notifier).state =
+                query.copyWith(filters: v, page: 1),
+            onClear: () => ref.read(collectionQueryProvider.notifier).state =
+                const ListQuery(),
           ),
           list.when(
             loading: () => const AppSkeletonList(),
@@ -104,9 +102,9 @@ class CollectionListPage extends ConsumerWidget {
                         lastPage: page.lastPage,
                         total: page.total,
                         perPage: page.perPage,
-                        onPageChanged: (p) => ref
-                            .read(collectionQueryProvider.notifier)
-                            .state = query.copyWith(page: p),
+                        onPageChanged: (p) =>
+                            ref.read(collectionQueryProvider.notifier).state =
+                                query.copyWith(page: p),
                       ),
                     ],
                   ),
@@ -154,11 +152,15 @@ class _DueTile extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
+                  if (loanNo.isNotEmpty)
+                    Text(
+                      loanNo,
+                      style: theme.textTheme.labelMedium,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   Text(
-                    [
-                      if (loanNo.isNotEmpty) loanNo,
-                      'due ${Formatters.date(dueDate)}',
-                    ].join('  \u00b7  '),
+                    'Due ${Formatters.date(dueDate)}',
                     style: theme.textTheme.labelMedium,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -181,14 +183,9 @@ class _DueTile extends StatelessWidget {
               tooltip: 'Record payment',
               onPressed: loanId == 0
                   ? null
-                  : () => context
-                      .push('${Routes.recordPayment}?loan=$loanId'),
+                  : () => context.push('${Routes.recordPayment}?loan=$loanId'),
             ),
-            Icon(
-              Icons.chevron_right,
-              size: 18,
-              color: scheme.onSurfaceVariant,
-            ),
+            Icon(Icons.chevron_right, size: 18, color: scheme.onSurfaceVariant),
           ],
         ),
       ),
@@ -262,8 +259,8 @@ DateTime? _date(Map<String, dynamic> row, List<String> keys) {
   for (final key in keys) {
     final v = row[key];
     if (v is String) {
-      final parsed = DateTime.tryParse(v);
-      if (parsed != null) return parsed.toLocal();
+      final parsed = parseApiDate(v);
+      if (parsed != null) return parsed;
     }
   }
   return null;

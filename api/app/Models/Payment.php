@@ -14,7 +14,8 @@ class Payment extends Model
         'organization_id', 'branch_id', 'loan_id', 'borrower_id',
         'receipt_no', 'amount', 'principal_paid', 'interest_paid',
         'penalty_paid', 'excess_amount', 'remaining_balance', 'method', 'status', 'paid_at',
-        'collected_by', 'notes', 'reversal_reason', 'reversed_at',
+        'schedule_allocations', 'collected_by', 'notes', 'reversal_reason',
+        'reversed_at',
     ];
 
     protected $appends = ['borrower_name', 'loan_no', 'collected_by_name'];
@@ -30,6 +31,7 @@ class Payment extends Model
             'penalty_paid' => 'float',
             'excess_amount' => 'float',
             'remaining_balance' => 'float',
+            'schedule_allocations' => 'array',
         ];
     }
 

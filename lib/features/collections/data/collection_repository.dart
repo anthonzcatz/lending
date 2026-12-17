@@ -17,10 +17,13 @@ class CollectionRepository {
 
   /// Collection dashboard: due today, collected, overdue buckets.
   Future<DashboardData> dashboard() async {
-    final res =
-        await _ref.read(apiClientProvider).get('/collections/dashboard');
+    final res = await _ref
+        .read(apiClientProvider)
+        .get('/collections/dashboard');
     return DashboardData.fromJson(
-      Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? res ?? const {}),
+      Map<String, dynamic>.from(
+        (res as Map?)?['data'] as Map? ?? res ?? const {},
+      ),
     );
   }
 
@@ -69,7 +72,9 @@ class CollectionRepository {
   Future<Payment> payment(int id) async {
     final res = await _ref.read(apiClientProvider).get('/payments/$id');
     return Payment.fromJson(
-      Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? res ?? const {}),
+      Map<String, dynamic>.from(
+        (res as Map?)?['data'] as Map? ?? res ?? const {},
+      ),
     );
   }
 
@@ -77,13 +82,25 @@ class CollectionRepository {
   Future<PaymentAllocationPreview> previewAllocation({
     required int loanId,
     required double amount,
+    List<SchedulePaymentAllocation>? scheduleAllocations,
   }) async {
-    final res = await _ref.read(apiClientProvider).post(
-      '/payments/preview',
-      body: {'loan_id': loanId, 'amount': amount},
-    );
+    final res = await _ref
+        .read(apiClientProvider)
+        .post(
+          '/payments/preview',
+          body: {
+            'loan_id': loanId,
+            'amount': amount,
+            if (scheduleAllocations != null && scheduleAllocations.isNotEmpty)
+              'schedule_allocations': scheduleAllocations
+                  .map((allocation) => allocation.toJson())
+                  .toList(),
+          },
+        );
     return PaymentAllocationPreview.fromJson(
-      Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? res ?? const {}),
+      Map<String, dynamic>.from(
+        (res as Map?)?['data'] as Map? ?? res ?? const {},
+      ),
     );
   }
 

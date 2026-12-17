@@ -10,13 +10,14 @@ import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
 import 'package:lending_app/shared/models/organization.dart';
 
-final notificationsProvider =
-    FutureProvider.autoDispose<List<AppNotification>>((ref) async {
-  final res = await ref.watch(apiClientProvider).get('/notifications');
-  return ((res as Map?)?['data'] as List? ?? res as List? ?? const [])
-      .map((e) => AppNotification.fromJson(e as Map<String, dynamic>))
-      .toList();
-});
+final notificationsProvider = FutureProvider.autoDispose<List<AppNotification>>(
+  (ref) async {
+    final res = await ref.watch(apiClientProvider).get('/notifications');
+    return ((res as Map?)?['data'] as List? ?? res as List? ?? const [])
+        .map((e) => AppNotification.fromJson(e as Map<String, dynamic>))
+        .toList();
+  },
+);
 
 /// NotificationsPage — inbox-style list fed by GET /notifications.
 /// Type drives a semantic icon color; unread items are bold.
@@ -80,21 +81,16 @@ class _NotificationTile extends StatelessWidget {
     final scheme = theme.colorScheme;
     final (icon, color) = switch (notification.type.toLowerCase()) {
       'warning' || 'due_reminder' => (
-          Icons.warning_amber_outlined,
-          AppColors.warningAccentFor(scheme.brightness),
-        ),
-      'danger' || 'error' || 'alert' || 'overdue_alert' || 'payment_reversed' => (
-          Icons.error_outline,
-          AppColors.dangerAccentFor(scheme.brightness),
-        ),
+        Icons.warning_amber_outlined,
+        AppColors.warningAccentFor(scheme.brightness),
+      ),
+      'danger' || 'error' || 'alert' || 'overdue_alert' || 'payment_reversed' =>
+        (Icons.error_outline, AppColors.dangerAccentFor(scheme.brightness)),
       'success' || 'payment_posted' || 'loan_approved' || 'loan_settled' => (
-          Icons.check_circle_outline,
-          AppColors.successAccentFor(scheme.brightness),
-        ),
-      _ => (
-          Icons.info_outline,
-          AppColors.infoAccentFor(scheme.brightness),
-        ),
+        Icons.check_circle_outline,
+        AppColors.successAccentFor(scheme.brightness),
+      ),
+      _ => (Icons.info_outline, AppColors.infoAccentFor(scheme.brightness)),
     };
     final unread = !notification.read;
 
@@ -123,18 +119,14 @@ class _NotificationTile extends StatelessWidget {
                 Text(
                   notification.title,
                   style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight:
-                        unread ? FontWeight.w700 : FontWeight.w500,
+                    fontWeight: unread ? FontWeight.w700 : FontWeight.w500,
                   ),
                 ),
                 if (notification.body.isNotEmpty)
-                  Text(
-                    notification.body,
-                    style: theme.textTheme.bodySmall,
-                  ),
+                  Text(notification.body, style: theme.textTheme.bodySmall),
                 const SizedBox(height: AppSpacing.xxs),
                 Text(
-                  Formatters.relative(notification.createdAt),
+                  Formatters.date(notification.createdAt),
                   style: theme.textTheme.labelMedium,
                 ),
               ],

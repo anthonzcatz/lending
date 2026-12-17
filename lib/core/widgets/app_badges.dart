@@ -21,6 +21,7 @@ class AppStatusBadge extends StatelessWidget {
         'approved': Color(0xFF7CC4EA),
         'disbursed': Color(0xFF7CC4EA),
         'pending': Color(0xFFE3B55B),
+        'partial': Color(0xFF7CC4EA),
         'due_soon': Color(0xFFE3B55B),
         'overdue': Color(0xFFE08A8A),
         'rejected': Color(0xFFE08A8A),

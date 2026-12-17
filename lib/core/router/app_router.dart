@@ -63,6 +63,7 @@ import '../../features/settings/presentation/security_settings_page.dart';
 import '../../features/settings/presentation/settings_page.dart';
 import '../../features/settings/presentation/subscription_page.dart';
 import '../../features/settings/presentation/user_management_page.dart';
+import '../../shared/models/payment.dart';
 import '../widgets/not_found_page.dart';
 import 'app_shell.dart';
 import 'routes.dart';
@@ -257,7 +258,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 ),
                 GoRoute(
                   path: 'record-payment',
-                  builder: (context, state) => const RecordPaymentPage(),
+                  builder: (context, state) {
+                    final extra = state.extra;
+                    final allocations = extra is List<SchedulePaymentAllocation>
+                        ? extra
+                        : const <SchedulePaymentAllocation>[];
+
+                    return RecordPaymentPage(
+                      loanId: int.tryParse(
+                        state.uri.queryParameters['loan'] ?? '',
+                      ),
+                      initialScheduleAllocations: allocations,
+                    );
+                  },
                 ),
                 GoRoute(
                   path: 'payment-allocation',

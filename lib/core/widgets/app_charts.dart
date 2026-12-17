@@ -23,13 +23,9 @@ class AppLineChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final color = this.color ??
-        AppColors.chartSeriesPrimary(scheme.brightness);
-    final maxY = points.fold<double>(
-          0,
-          (m, p) => p.value > m ? p.value : m,
-        ) *
-        1.15;
+    final color = this.color ?? AppColors.chartSeriesPrimary(scheme.brightness);
+    final maxY =
+        points.fold<double>(0, (m, p) => p.value > m ? p.value : m) * 1.15;
     return LineChart(
       LineChartData(
         minY: 0,
@@ -58,7 +54,7 @@ class AppLineChart extends StatelessWidget {
                 return Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
-                    points[i].label,
+                    Formatters.auto(points[i].label),
                     style: TextStyle(
                       fontSize: 10,
                       color: scheme.onSurfaceVariant,
@@ -75,8 +71,7 @@ class AppLineChart extends StatelessWidget {
               interval: (maxY <= 0 ? 1 : maxY) / 4,
               getTitlesWidget: (value, _) => Text(
                 (formatY ?? Formatters.pesoCompact)(value),
-                style:
-                    TextStyle(fontSize: 10, color: scheme.onSurfaceVariant),
+                style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant),
               ),
             ),
           ),
@@ -86,7 +81,7 @@ class AppLineChart extends StatelessWidget {
             getTooltipItems: (spots) => [
               for (final spot in spots)
                 LineTooltipItem(
-                  '${points[spot.x.toInt()].label}\n${Formatters.peso(spot.y)}',
+                  '${Formatters.auto(points[spot.x.toInt()].label)}\n${Formatters.peso(spot.y)}',
                   TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -137,12 +132,12 @@ class AppBarChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final color = this.color ??
-        AppColors.chartSeriesPrimary(scheme.brightness);
-    final color2 = this.color2 ??
-        AppColors.chartSeriesSecondary(scheme.brightness);
+    final color = this.color ?? AppColors.chartSeriesPrimary(scheme.brightness);
+    final color2 =
+        this.color2 ?? AppColors.chartSeriesSecondary(scheme.brightness);
     final hasSecond = points.any((p) => p.value2 != null);
-    final maxY = points.fold<double>(0, (m, p) {
+    final maxY =
+        points.fold<double>(0, (m, p) {
           final v2 = p.value2 ?? 0;
           final v = p.value > v2 ? p.value : v2;
           return v > m ? v : m;
@@ -175,7 +170,7 @@ class AppBarChart extends StatelessWidget {
                 return Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
-                    points[i].label,
+                    Formatters.auto(points[i].label),
                     style: TextStyle(
                       fontSize: 10,
                       color: scheme.onSurfaceVariant,
@@ -192,8 +187,7 @@ class AppBarChart extends StatelessWidget {
               interval: (maxY <= 0 ? 1 : maxY) / 4,
               getTitlesWidget: (value, _) => Text(
                 (formatY ?? Formatters.pesoCompact)(value),
-                style:
-                    TextStyle(fontSize: 10, color: scheme.onSurfaceVariant),
+                style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant),
               ),
             ),
           ),
@@ -202,7 +196,10 @@ class AppBarChart extends StatelessWidget {
           touchTooltipData: BarTouchTooltipData(
             getTooltipItem: (group, _, rod, _) {
               final p = points[group.x.toInt()];
-              final parts = <String>[(p.label), Formatters.peso(p.value)];
+              final parts = <String>[
+                Formatters.auto(p.label),
+                Formatters.peso(p.value),
+              ];
               if (p.value2 != null) parts.add(Formatters.peso(p.value2));
               return BarTooltipItem(
                 parts.join('\n'),
@@ -225,16 +222,18 @@ class AppBarChart extends StatelessWidget {
                   toY: points[i].value,
                   color: color,
                   width: hasSecond ? 9 : 16,
-                  borderRadius:
-                      const BorderRadius.vertical(top: Radius.circular(4)),
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(4),
+                  ),
                 ),
                 if (points[i].value2 != null)
                   BarChartRodData(
                     toY: points[i].value2!,
                     color: color2,
                     width: 9,
-                    borderRadius:
-                        const BorderRadius.vertical(top: Radius.circular(4)),
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(4),
+                    ),
                   ),
               ],
             ),
@@ -274,14 +273,13 @@ class AppDonutChart extends StatelessWidget {
                       PieChartSectionData(
                         value: points[i].value,
                         color: AppColors.chartPaletteFor(
-                            scheme.brightness)[i % 8],
+                          scheme.brightness,
+                        )[i % 8],
                         radius: size * 0.16,
                         title: '',
                       ),
                   ],
-                  pieTouchData: PieTouchData(
-                    touchCallback: (event, _) {},
-                  ),
+                  pieTouchData: PieTouchData(touchCallback: (event, _) {}),
                 ),
                 duration: const Duration(milliseconds: 300),
               ),
@@ -314,14 +312,15 @@ class AppDonutChart extends StatelessWidget {
                         height: 10,
                         decoration: BoxDecoration(
                           color: AppColors.chartPaletteFor(
-                              scheme.brightness)[i % 8],
+                            scheme.brightness,
+                          )[i % 8],
                           borderRadius: BorderRadius.circular(3),
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          points[i].label,
+                          Formatters.auto(points[i].label),
                           style: theme.textTheme.labelMedium,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,

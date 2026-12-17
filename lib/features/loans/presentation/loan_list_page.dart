@@ -27,6 +27,7 @@ class LoanListPage extends ConsumerWidget {
     final productItems =
         ref.watch(loanProductsProvider).value?.items ?? const <LoanProduct>[];
     final scheme = Theme.of(context).colorScheme;
+    final compact = MediaQuery.sizeOf(context).width < 520;
 
     return AppPageScaffold(
       title: 'Loans',
@@ -48,18 +49,24 @@ class LoanListPage extends ConsumerWidget {
             children: [
               Expanded(
                 child: AppSearchField(
-                  hint: 'Search loan no. or borrower',
-                  onChanged: (v) => ref
-                      .read(loanQueryProvider.notifier)
-                      .state = query.copyWith(search: v, page: 1),
+                  hint: 'Search borrower/loan',
+                  onChanged: (v) => ref.read(loanQueryProvider.notifier).state =
+                      query.copyWith(search: v, page: 1),
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
-              ActionChip(
-                avatar: const Icon(Icons.inventory_2_outlined, size: 16),
-                label: const Text('Products'),
-                onPressed: () => context.push(Routes.loanProducts),
-              ),
+              if (compact)
+                IconButton.filledTonal(
+                  tooltip: 'Loan products',
+                  icon: const Icon(Icons.inventory_2_outlined, size: 20),
+                  onPressed: () => context.push(Routes.loanProducts),
+                )
+              else
+                ActionChip(
+                  avatar: const Icon(Icons.inventory_2_outlined, size: 16),
+                  label: const Text('Products'),
+                  onPressed: () => context.push(Routes.loanProducts),
+                ),
             ],
           ),
           const SizedBox(height: AppSpacing.md),
@@ -86,12 +93,10 @@ class LoanListPage extends ConsumerWidget {
                 ),
             ],
             values: query.filters,
-            onChanged: (v) => ref
-                .read(loanQueryProvider.notifier)
-                .state = query.copyWith(filters: v, page: 1),
-            onClear: () => ref
-                .read(loanQueryProvider.notifier)
-                .state = const ListQuery(),
+            onChanged: (v) => ref.read(loanQueryProvider.notifier).state = query
+                .copyWith(filters: v, page: 1),
+            onClear: () =>
+                ref.read(loanQueryProvider.notifier).state = const ListQuery(),
           ),
           list.when(
             loading: () => const AppSkeletonList(),
@@ -132,13 +137,15 @@ class LoanListPage extends ConsumerWidget {
                         lastPage: page.lastPage,
                         total: page.total,
                         perPage: page.perPage,
-                        onPageChanged: (p) => ref
-                            .read(loanQueryProvider.notifier)
-                            .state = query.copyWith(page: p),
+                        onPageChanged: (p) =>
+                            ref.read(loanQueryProvider.notifier).state = query
+                                .copyWith(page: p),
                       ),
                     ],
                   ),
           ),
+          if (compact)
+            const SizedBox(height: AppSpacing.massive + AppSpacing.xxxl),
         ],
       ),
     );
@@ -180,7 +187,13 @@ class _LoanTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                   Text(
-                    '${loan.productName} \u00b7 next due ${Formatters.date(loan.nextDueDate)}',
+                    loan.productName,
+                    style: theme.textTheme.labelMedium,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    'Next due ${Formatters.date(loan.nextDueDate)}',
                     style: theme.textTheme.labelMedium,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -200,11 +213,7 @@ class _LoanTile extends StatelessWidget {
                 AppStatusBadge(status: loan.status),
               ],
             ),
-            Icon(
-              Icons.chevron_right,
-              size: 18,
-              color: scheme.onSurfaceVariant,
-            ),
+            Icon(Icons.chevron_right, size: 18, color: scheme.onSurfaceVariant),
           ],
         ),
       ),

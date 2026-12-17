@@ -21,8 +21,7 @@ import 'package:lending_app/features/investors/data/investor_repository.dart';
 class ProfitDistributionPage extends ConsumerWidget {
   const ProfitDistributionPage({super.key});
 
-  Future<void> _newDistribution(
-      BuildContext context, WidgetRef ref) async {
+  Future<void> _newDistribution(BuildContext context, WidgetRef ref) async {
     final posted = await AppBottomSheet.show<bool>(
       context,
       title: 'New distribution',
@@ -30,9 +29,9 @@ class ProfitDistributionPage extends ConsumerWidget {
     );
     if (posted == true && context.mounted) {
       ref.invalidate(distributionsProvider);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Distribution recorded')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Distribution recorded')));
     }
   }
 
@@ -87,7 +86,7 @@ class ProfitDistributionPage extends ConsumerWidget {
                                 ? 'Investor #${d.investorId}'
                                 : d.investorName,
                             subtitle:
-                                '${d.period} · ${d.sharePercent.toStringAsFixed(1)}% · ${Formatters.date(d.distributedAt)}',
+                                '${Formatters.auto(d.period)} · ${d.sharePercent.toStringAsFixed(1)}% · ${Formatters.date(d.distributedAt)}',
                             amount: d.amount,
                             status: d.status,
                           ),
@@ -99,9 +98,9 @@ class ProfitDistributionPage extends ConsumerWidget {
                     lastPage: page.lastPage,
                     total: page.total,
                     perPage: page.perPage,
-                    onPageChanged: (p) => ref
-                        .read(distributionQueryProvider.notifier)
-                        .state = query.copyWith(page: p),
+                    onPageChanged: (p) =>
+                        ref.read(distributionQueryProvider.notifier).state =
+                            query.copyWith(page: p),
                   ),
                 ],
               ),
@@ -114,12 +113,10 @@ class _DistributionSheet extends ConsumerStatefulWidget {
   const _DistributionSheet();
 
   @override
-  ConsumerState<_DistributionSheet> createState() =>
-      _DistributionSheetState();
+  ConsumerState<_DistributionSheet> createState() => _DistributionSheetState();
 }
 
-class _DistributionSheetState
-    extends ConsumerState<_DistributionSheet> {
+class _DistributionSheetState extends ConsumerState<_DistributionSheet> {
   final _formKey = GlobalKey<FormState>();
   final _period = TextEditingController();
   final _totalProfit = TextEditingController();
@@ -141,10 +138,11 @@ class _DistributionSheetState
       _error = null;
     });
     try {
-      await ref.read(investorRepositoryProvider).distribute(
+      await ref
+          .read(investorRepositoryProvider)
+          .distribute(
             period: _period.text.trim(),
-            totalProfit:
-                double.parse(_totalProfit.text.replaceAll(',', '')),
+            totalProfit: double.parse(_totalProfit.text.replaceAll(',', '')),
           );
       if (mounted) Navigator.of(context).pop(true);
     } on ApiException catch (e) {
@@ -164,8 +162,7 @@ class _DistributionSheetState
           if (_error != null) ...[
             Text(
               _error!,
-              style:
-                  TextStyle(color: Theme.of(context).colorScheme.error),
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
             const SizedBox(height: AppSpacing.md),
           ],
@@ -188,8 +185,7 @@ class _DistributionSheetState
             label: 'Total profit',
             required: true,
             controller: _totalProfit,
-            keyboardType:
-                const TextInputType.numberWithOptions(decimal: true),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
             prefixIcon: Icons.payments_outlined,
             validator: (v) => Validators.amount(v, min: 1),
           ),

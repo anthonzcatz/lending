@@ -1,3 +1,5 @@
+import '../../core/utils/api_date.dart';
+
 class Account {
   const Account({
     required this.id,
@@ -9,13 +11,13 @@ class Account {
   });
 
   factory Account.fromJson(Map<String, dynamic> json) => Account(
-        id: (json['id'] as num).toInt(),
-        code: json['code'] as String? ?? '',
-        name: json['name'] as String? ?? '',
-        type: json['type'] as String? ?? 'asset',
-        balance: (json['balance'] as num?)?.toDouble() ?? 0,
-        isActive: json['is_active'] as bool? ?? true,
-      );
+    id: (json['id'] as num).toInt(),
+    code: json['code'] as String? ?? '',
+    name: json['name'] as String? ?? '',
+    type: json['type'] as String? ?? 'asset',
+    balance: (json['balance'] as num?)?.toDouble() ?? 0,
+    isActive: json['is_active'] as bool? ?? true,
+  );
 
   final int id;
   final String code;
@@ -50,16 +52,15 @@ class JournalEntry {
   });
 
   factory JournalEntry.fromJson(Map<String, dynamic> json) => JournalEntry(
-        id: (json['id'] as num).toInt(),
-        entryNo: json['entry_no'] as String? ?? '',
-        date: DateTime.tryParse(json['date'] as String? ?? '')?.toLocal() ??
-            DateTime(1970),
-        description: json['description'] as String? ?? '',
-        debitAccount: _accountName(json['debit_account']),
-        creditAccount: _accountName(json['credit_account']),
-        amount: (json['amount'] as num?)?.toDouble() ?? 0,
-        status: json['status'] as String? ?? 'posted',
-      );
+    id: (json['id'] as num).toInt(),
+    entryNo: json['entry_no'] as String? ?? '',
+    date: parseApiDate(json['date']) ?? DateTime(1970),
+    description: json['description'] as String? ?? '',
+    debitAccount: _accountName(json['debit_account']),
+    creditAccount: _accountName(json['credit_account']),
+    amount: (json['amount'] as num?)?.toDouble() ?? 0,
+    status: json['status'] as String? ?? 'posted',
+  );
 
   final int id;
   final String entryNo;
@@ -84,16 +85,15 @@ class Expense {
   });
 
   factory Expense.fromJson(Map<String, dynamic> json) => Expense(
-        id: (json['id'] as num).toInt(),
-        category: json['category'] as String? ?? 'general',
-        amount: (json['amount'] as num?)?.toDouble() ?? 0,
-        date: DateTime.tryParse(json['date'] as String? ?? '')?.toLocal() ??
-            DateTime(1970),
-        description: json['description'] as String? ?? '',
-        vendor: json['vendor'] as String?,
-        status: json['status'] as String? ?? 'posted',
-        recordedBy: json['recorded_by_name'] as String? ?? '',
-      );
+    id: (json['id'] as num).toInt(),
+    category: json['category'] as String? ?? 'general',
+    amount: (json['amount'] as num?)?.toDouble() ?? 0,
+    date: parseApiDate(json['date']) ?? DateTime(1970),
+    description: json['description'] as String? ?? '',
+    vendor: json['vendor'] as String?,
+    status: json['status'] as String? ?? 'posted',
+    recordedBy: json['recorded_by_name'] as String? ?? '',
+  );
 
   final int id;
   final String category;
@@ -116,15 +116,15 @@ class BankAccount {
   });
 
   factory BankAccount.fromJson(Map<String, dynamic> json) => BankAccount(
-        id: (json['id'] as num).toInt(),
-        bankName: json['bank_name'] as String? ?? '',
-        accountName: json['account_name'] as String? ?? '',
-        accountNo: json['account_no'] as String? ?? '',
-        balance: (json['balance'] as num?)?.toDouble() ?? 0,
-        lastReconciledAt:
-            DateTime.tryParse(json['last_reconciled_at'] as String? ?? '')
-                ?.toLocal(),
-      );
+    id: (json['id'] as num).toInt(),
+    bankName: json['bank_name'] as String? ?? '',
+    accountName: json['account_name'] as String? ?? '',
+    accountNo: json['account_no'] as String? ?? '',
+    balance: (json['balance'] as num?)?.toDouble() ?? 0,
+    lastReconciledAt: DateTime.tryParse(
+      json['last_reconciled_at'] as String? ?? '',
+    )?.toLocal(),
+  );
 
   final int id;
   final String bankName;
@@ -133,6 +133,7 @@ class BankAccount {
   final double balance;
   final DateTime? lastReconciledAt;
 
-  String get maskedAccountNo =>
-      accountNo.length <= 4 ? accountNo : '****${accountNo.substring(accountNo.length - 4)}';
+  String get maskedAccountNo => accountNo.length <= 4
+      ? accountNo
+      : '****${accountNo.substring(accountNo.length - 4)}';
 }

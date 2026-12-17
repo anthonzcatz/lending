@@ -8,6 +8,7 @@ use App\Models\Payment;
 use App\Models\PromiseToPay;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Payment posting — allocation waterfall penalty → interest →
@@ -20,8 +21,24 @@ class PaymentService
     /**
      * Compute the allocation for a proposed amount without persisting.
      */
-    public function preview(Loan $loan, float $amount): array
-    {
+    public function preview(
+        Loan $loan,
+        float $amount,
+        ?array $scheduleAllocations = null,
+    ): array {
+        return $this->calculateAllocation($loan, $amount, $scheduleAllocations);
+    }
+
+    /**
+     * @param  array<int, array{schedule_id: int|string, amount: int|float|string}>|null  $scheduleAllocations
+     * @return array<string, mixed>
+     */
+    private function calculateAllocation(
+        Loan $loan,
+        float $amount,
+        ?array $scheduleAllocations = null,
+        bool $lockSchedules = false,
+    ): array {
         $remaining = $amount;
 
         $penalty = min($remaining, (float) $loan->outstanding_penalty);
@@ -39,7 +56,7 @@ class PaymentService
                 + $loan->outstanding_penalty - $amount,
         );
 
-        return [
+        $allocation = [
             'amount' => $amount,
             'penalty' => round($penalty, 2),
             'interest' => round($interest, 2),
@@ -47,6 +64,34 @@ class PaymentService
             'excess' => round(max(0, $remaining), 2),
             'remaining_balance' => round($remainingBalance, 2),
         ];
+
+        if ($scheduleAllocations !== null) {
+            $normalizedAllocations = $this->normalizeScheduleAllocations(
+                $loan,
+                $scheduleAllocations,
+                $lockSchedules,
+            );
+            $selectedAmount = round(
+                array_sum(array_column($normalizedAllocations, 'amount')),
+                2,
+            );
+            $scheduledAmount = round(
+                $allocation['interest'] + $allocation['principal'],
+                2,
+            );
+
+            if (abs($selectedAmount - $scheduledAmount) > 0.005) {
+                throw ValidationException::withMessages([
+                    'schedule_allocations' => [
+                        'The payment must cover the selected installment amounts plus any outstanding penalties, without excess.',
+                    ],
+                ]);
+            }
+
+            $allocation['schedule_allocations'] = $normalizedAllocations;
+        }
+
+        return $allocation;
     }
 
     /**
@@ -65,7 +110,12 @@ class PaymentService
                 ->lockForUpdate()
                 ->firstOrFail();
             abort_unless(in_array($loan->status, ['active', 'overdue', 'written_off']), 422, 'Payments can only be posted to active, overdue, or written-off loans.');
-            $allocation = $this->preview($loan, $amount);
+            $allocation = $this->calculateAllocation(
+                $loan,
+                $amount,
+                $data['schedule_allocations'] ?? null,
+                lockSchedules: isset($data['schedule_allocations']),
+            );
 
             $payment = Payment::create([
                 'organization_id' => $loan->organization_id,
@@ -78,6 +128,7 @@ class PaymentService
                 'interest_paid' => $allocation['interest'],
                 'penalty_paid' => $allocation['penalty'],
                 'excess_amount' => $allocation['excess'],
+                'schedule_allocations' => $allocation['schedule_allocations'] ?? null,
                 'method' => $data['method'] ?? 'cash',
                 'status' => 'posted',
                 'paid_at' => $data['paid_at'] ?? now(),
@@ -91,25 +142,49 @@ class PaymentService
                 'outstanding_principal' => max(0, round($loan->outstanding_principal - $allocation['principal'], 2)),
             ]);
 
-            // Apply to open installments oldest-first.
-            $toApply = $allocation['interest'] + $allocation['principal'];
-            foreach (
-                $loan->schedules()
-                    ->whereColumn('amount_paid', '<', 'amount_due')
-                    ->orderBy('due_date')
+            if (isset($allocation['schedule_allocations'])) {
+                $scheduleIds = array_column($allocation['schedule_allocations'], 'schedule_id');
+                $schedules = $loan->schedules()
+                    ->whereIn('id', $scheduleIds)
                     ->lockForUpdate()
-                    ->get() as $schedule
-            ) {
-                if ($toApply <= 0) {
-                    break;
+                    ->get()
+                    ->keyBy('id');
+
+                foreach ($allocation['schedule_allocations'] as $selected) {
+                    $schedule = $schedules->get($selected['schedule_id']);
+                    if ($schedule === null) {
+                        continue;
+                    }
+
+                    $amountPaid = round($schedule->amount_paid + $selected['amount'], 2);
+                    $schedule->update([
+                        'amount_paid' => $amountPaid,
+                        'status' => $amountPaid >= $schedule->amount_due - 0.005
+                            ? 'paid'
+                            : 'partial',
+                    ]);
                 }
-                $due = $schedule->amount_due - $schedule->amount_paid;
-                $applied = min($due, $toApply);
-                $schedule->update([
-                    'amount_paid' => round($schedule->amount_paid + $applied, 2),
-                    'status' => $applied >= $due - 0.005 ? 'paid' : 'partial',
-                ]);
-                $toApply -= $applied;
+            } else {
+                // Apply unallocated payments to open installments oldest-first.
+                $toApply = $allocation['interest'] + $allocation['principal'];
+                foreach (
+                    $loan->schedules()
+                        ->whereColumn('amount_paid', '<', 'amount_due')
+                        ->orderBy('due_date')
+                        ->lockForUpdate()
+                        ->get() as $schedule
+                ) {
+                    if ($toApply <= 0) {
+                        break;
+                    }
+                    $due = $schedule->amount_due - $schedule->amount_paid;
+                    $applied = min($due, $toApply);
+                    $schedule->update([
+                        'amount_paid' => round($schedule->amount_paid + $applied, 2),
+                        'status' => $applied >= $due - 0.005 ? 'paid' : 'partial',
+                    ]);
+                    $toApply -= $applied;
+                }
             }
 
             $totalOutstanding = $loan->outstanding_principal
@@ -195,27 +270,56 @@ class PaymentService
                 'status' => $loan->status === 'settled' ? 'active' : $loan->status,
             ]);
 
-            // Roll back applied installments newest-first.
-            $toRollBack = $payment->remaining_balance === null
-                ? (float) $payment->amount
-                : (float) $payment->interest_paid + (float) $payment->principal_paid;
-            foreach (
-                $loan->schedules()
-                    ->where('amount_paid', '>', 0)
-                    ->orderByDesc('due_date')
+            if (is_array($payment->schedule_allocations) && $payment->schedule_allocations !== []) {
+                $scheduleIds = array_column($payment->schedule_allocations, 'schedule_id');
+                $schedules = $loan->schedules()
+                    ->whereIn('id', $scheduleIds)
                     ->lockForUpdate()
-                    ->get() as $schedule
-            ) {
-                if ($toRollBack <= 0) {
-                    break;
+                    ->get()
+                    ->keyBy('id');
+
+                foreach ($payment->schedule_allocations as $selected) {
+                    $schedule = $schedules->get($selected['schedule_id']);
+                    if ($schedule === null) {
+                        continue;
+                    }
+
+                    $amountPaid = max(
+                        0,
+                        round($schedule->amount_paid - $selected['amount'], 2),
+                    );
+                    $schedule->update([
+                        'amount_paid' => $amountPaid,
+                        'status' => $amountPaid <= 0.005
+                            ? 'pending'
+                            : ($amountPaid >= $schedule->amount_due - 0.005
+                                ? 'paid'
+                                : 'partial'),
+                    ]);
                 }
-                $rollback = min((float) $schedule->amount_paid, $toRollBack);
-                $amountPaid = round($schedule->amount_paid - $rollback, 2);
-                $schedule->update([
-                    'amount_paid' => $amountPaid,
-                    'status' => $amountPaid <= 0.005 ? 'pending' : 'partial',
-                ]);
-                $toRollBack -= $rollback;
+            } else {
+                // Roll back legacy FIFO payments newest-first.
+                $toRollBack = $payment->remaining_balance === null
+                    ? (float) $payment->amount
+                    : (float) $payment->interest_paid + (float) $payment->principal_paid;
+                foreach (
+                    $loan->schedules()
+                        ->where('amount_paid', '>', 0)
+                        ->orderByDesc('due_date')
+                        ->lockForUpdate()
+                        ->get() as $schedule
+                ) {
+                    if ($toRollBack <= 0) {
+                        break;
+                    }
+                    $rollback = min((float) $schedule->amount_paid, $toRollBack);
+                    $amountPaid = round($schedule->amount_paid - $rollback, 2);
+                    $schedule->update([
+                        'amount_paid' => $amountPaid,
+                        'status' => $amountPaid <= 0.005 ? 'pending' : 'partial',
+                    ]);
+                    $toRollBack -= $rollback;
+                }
             }
 
             $payment->update([
@@ -258,5 +362,87 @@ class PaymentService
             ->count() + 1;
 
         return sprintf('RCPT-%s-%06d', $year, $seq);
+    }
+
+    /**
+     * @param  array<int, array{schedule_id: int|string, amount: int|float|string}>  $scheduleAllocations
+     * @return array<int, array{schedule_id: int, amount: float}>
+     */
+    private function normalizeScheduleAllocations(
+        Loan $loan,
+        array $scheduleAllocations,
+        bool $lockSchedules,
+    ): array {
+        if ($scheduleAllocations === []) {
+            throw ValidationException::withMessages([
+                'schedule_allocations' => ['Select at least one unpaid installment.'],
+            ]);
+        }
+
+        $scheduleIds = [];
+        foreach ($scheduleAllocations as $selected) {
+            if (
+                ! is_array($selected)
+                || ! is_numeric($selected['schedule_id'] ?? null)
+                || ! is_numeric($selected['amount'] ?? null)
+            ) {
+                throw ValidationException::withMessages([
+                    'schedule_allocations' => [
+                        'Each installment selection must include a valid id and amount.',
+                    ],
+                ]);
+            }
+
+            $scheduleIds[] = (int) $selected['schedule_id'];
+        }
+
+        if (
+            count($scheduleIds) !== count(array_unique($scheduleIds))
+            || in_array(0, $scheduleIds, true)
+        ) {
+            throw ValidationException::withMessages([
+                'schedule_allocations' => ['Installments must be selected only once.'],
+            ]);
+        }
+
+        $query = $loan->schedules()->whereIn('id', $scheduleIds);
+        if ($lockSchedules) {
+            $query->lockForUpdate();
+        }
+        $schedules = $query->get()->keyBy('id');
+
+        if ($schedules->count() !== count($scheduleIds)) {
+            throw ValidationException::withMessages([
+                'schedule_allocations' => [
+                    'One or more selected installments do not belong to this loan.',
+                ],
+            ]);
+        }
+
+        $normalized = [];
+        foreach ($scheduleAllocations as $selected) {
+            $scheduleId = (int) $selected['schedule_id'];
+            $schedule = $schedules->get($scheduleId);
+            $amount = round((float) $selected['amount'], 2);
+            $balance = round(
+                (float) $schedule->amount_due - (float) $schedule->amount_paid,
+                2,
+            );
+
+            if ($amount < 0.01 || $balance <= 0.005 || $amount > $balance + 0.005) {
+                throw ValidationException::withMessages([
+                    'schedule_allocations' => [
+                        "The amount for installment {$schedule->installment_no} must be greater than zero and no more than its remaining balance.",
+                    ],
+                ]);
+            }
+
+            $normalized[] = [
+                'schedule_id' => $scheduleId,
+                'amount' => min($amount, $balance),
+            ];
+        }
+
+        return $normalized;
     }
 }

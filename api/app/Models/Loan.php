@@ -16,7 +16,9 @@ class Loan extends Model
         'loan_no', 'principal', 'interest_rate', 'interest_type', 'penalty_rate',
         'interest_amount', 'total_payable', 'outstanding_principal',
         'outstanding_interest', 'outstanding_penalty', 'term_months',
-        'status', 'disbursed_at', 'maturity_date', 'approved_by', 'notes',
+        'status', 'disbursed_at', 'planned_disbursement_date',
+        'repayment_frequency', 'repayment_day_of_month', 'first_payment_date',
+        'maturity_date', 'approved_by', 'notes',
         'written_off_at', 'write_off_reason', 'written_off_by',
         'comaker_name', 'comaker_phone', 'comaker_relation',
         'collateral_type', 'collateral_description', 'collateral_value',
@@ -28,6 +30,9 @@ class Loan extends Model
     {
         return [
             'disbursed_at' => 'date',
+            'planned_disbursement_date' => 'date',
+            'repayment_day_of_month' => 'integer',
+            'first_payment_date' => 'date',
             'maturity_date' => 'date',
             'principal' => 'float',
             'interest_rate' => 'float',
@@ -75,6 +80,7 @@ class Loan extends Model
     public function getBorrowerNameAttribute(): string
     {
         $b = $this->borrower;
+
         return $b ? trim("{$b->first_name} {$b->last_name}") : '';
     }
 
@@ -91,12 +97,14 @@ class Loan extends Model
     public function getNextDueDateAttribute(): ?string
     {
         $next = $this->nextDueSchedule();
+
         return $next ? (string) $next->due_date : null;
     }
 
     public function getNextDueAmountAttribute(): float
     {
         $next = $this->nextDueSchedule();
+
         return $next ? round((float) $next->amount_due - (float) $next->amount_paid, 2) : 0.0;
     }
 
@@ -118,6 +126,7 @@ class Loan extends Model
                     ->orderBy('due_date')
                     ->first();
         }
+
         return $this->nextDueSchedule;
     }
 }

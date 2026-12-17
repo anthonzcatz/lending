@@ -9,6 +9,7 @@ import 'package:lending_app/core/widgets/app_cards.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
 import 'package:lending_app/features/loans/application/loan_providers.dart';
+import 'package:lending_app/features/loans/application/repayment_schedule_rules.dart';
 import 'package:lending_app/features/loans/presentation/loan_detail_actions.dart';
 import 'package:lending_app/shared/models/loan.dart';
 
@@ -54,6 +55,9 @@ class _Body extends ConsumerWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final schedule = ref.watch(loanScheduleProvider(loan.id));
+    final repaymentFrequency = RepaymentScheduleRules.frequencyLabel(
+      loan.repaymentFrequency,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -87,10 +91,7 @@ class _Body extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(loan.loanNo, style: theme.textTheme.headlineSmall),
-                    Text(
-                      loan.borrowerName,
-                      style: theme.textTheme.labelMedium,
-                    ),
+                    Text(loan.borrowerName, style: theme.textTheme.labelMedium),
                   ],
                 ),
               ),
@@ -115,13 +116,17 @@ class _Body extends ConsumerWidget {
               children: [
                 Row(
                   children: [
-                    Icon(Icons.warning_amber_rounded,
-                        size: 18, color: scheme.error),
+                    Icon(
+                      Icons.warning_amber_rounded,
+                      size: 18,
+                      color: scheme.error,
+                    ),
                     const SizedBox(width: AppSpacing.sm),
                     Text(
                       'Written off as bad debt',
-                      style: theme.textTheme.titleSmall
-                          ?.copyWith(color: scheme.error),
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: scheme.error,
+                      ),
                     ),
                   ],
                 ),
@@ -136,8 +141,9 @@ class _Body extends ConsumerWidget {
                   const SizedBox(height: AppSpacing.xs),
                   Text(
                     'Reason: ${loan.writeOffReason}',
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(fontStyle: FontStyle.italic),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontStyle: FontStyle.italic,
+                    ),
                   ),
                 ],
               ],
@@ -163,7 +169,19 @@ class _Body extends ConsumerWidget {
                 'Interest rate',
                 Formatters.percent(loan.interestRate / 100),
               ),
-              _row(context, 'Term', '${loan.termMonths} months'),
+              _row(context, 'Loan term', '${loan.termMonths} months'),
+              _row(context, 'Repayment frequency', repaymentFrequency),
+              if (loan.repaymentFrequency == 'monthly')
+                _row(
+                  context,
+                  'Monthly payment day',
+                  'Day ${loan.repaymentDayOfMonth ?? loan.firstPaymentDate?.day ?? '—'}',
+                ),
+              _row(
+                context,
+                'First payment',
+                Formatters.date(loan.firstPaymentDate),
+              ),
               _row(
                 context,
                 'Total payable',
@@ -197,20 +215,22 @@ class _Body extends ConsumerWidget {
                 'Next due',
                 '${Formatters.date(loan.nextDueDate)} \u00b7 ${Formatters.peso(loan.nextDueAmount)}',
               ),
-              _row(context, 'Disbursed', Formatters.date(loan.disbursedAt)),
+              _row(
+                context,
+                'Actual release',
+                Formatters.date(loan.disbursedAt),
+              ),
+              if (loan.status == 'pending')
+                _row(
+                  context,
+                  'Planned release',
+                  Formatters.date(loan.plannedDisbursementDate),
+                ),
               _row(context, 'Maturity', Formatters.date(loan.maturityDate)),
               if ((loan.comakerName ?? '').isNotEmpty)
-                _row(
-                  context,
-                  'Co-maker',
-                  _comakerLabel(loan),
-                ),
+                _row(context, 'Co-maker', _comakerLabel(loan)),
               if ((loan.collateralType ?? '').isNotEmpty)
-                _row(
-                  context,
-                  'Collateral',
-                  _collateralLabel(loan),
-                ),
+                _row(context, 'Collateral', _collateralLabel(loan)),
               if ((loan.collateralDescription ?? '').isNotEmpty)
                 _row(context, 'Collateral detail', loan.collateralDescription!),
             ],
@@ -248,15 +268,13 @@ class _Body extends ConsumerWidget {
                       children: [
                         for (var i = 0; i < preview.length; i++) ...[
                           AppTransactionTile(
-                            title:
-                                'Installment ${preview[i].installmentNo}',
+                            title: 'Installment ${preview[i].installmentNo}',
                             subtitle:
                                 'Due ${Formatters.date(preview[i].dueDate)}',
                             amount: preview[i].amountDue,
                             status: preview[i].status,
                           ),
-                          if (i < preview.length - 1)
-                            const Divider(height: 1),
+                          if (i < preview.length - 1) const Divider(height: 1),
                         ],
                       ],
                     ),
@@ -308,10 +326,12 @@ class _Body extends ConsumerWidget {
                 onPressed: () => logPromise(context, ref, loan),
               ),
               ActionChip(
-                avatar: Icon(Icons.gpp_bad_outlined,
-                    size: 16, color: scheme.error),
-                label: Text('Write off',
-                    style: TextStyle(color: scheme.error)),
+                avatar: Icon(
+                  Icons.gpp_bad_outlined,
+                  size: 16,
+                  color: scheme.error,
+                ),
+                label: Text('Write off', style: TextStyle(color: scheme.error)),
                 onPressed: () => confirmWriteOff(context, ref, loan),
               ),
             ],
@@ -359,7 +379,6 @@ class _Body extends ConsumerWidget {
     );
   }
 
-
   String _comakerLabel(Loan loan) {
     final parts = <String>[loan.comakerName ?? ''];
     if ((loan.comakerRelation ?? '').isNotEmpty) {
@@ -378,8 +397,12 @@ class _Body extends ConsumerWidget {
         : base;
   }
 
-  Widget _row(BuildContext context, String label, String value,
-      {bool emphasize = false}) {
+  Widget _row(
+    BuildContext context,
+    String label,
+    String value, {
+    bool emphasize = false,
+  }) {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),

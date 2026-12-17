@@ -36,14 +36,15 @@ abstract final class Routes {
   static const collections = '/collections';
   static const collectionList = '/collections/list';
   static const recordPayment = '/collections/record-payment';
+  static String recordPaymentForLoan(int loanId) =>
+      '$recordPayment?loan=$loanId';
   static const paymentAllocation = '/collections/payment-allocation';
   static const paymentHistory = '/collections/payments';
   static const overdueAccounts = '/collections/overdue';
   static const promiseList = '/collections/promises';
   static String collectionDetail(int id) => '/collections/$id';
   static String paymentReceipt(int id) => '/collections/payments/$id/receipt';
-  static String paymentReversal(int id) =>
-      '/collections/payments/$id/reversal';
+  static String paymentReversal(int id) => '/collections/payments/$id/reversal';
 
   // More branch
   static const more = '/more';
@@ -51,8 +52,7 @@ abstract final class Routes {
   static String investorDetail(int id) => '/more/investors/$id';
   static String investorContribution(int id) =>
       '/more/investors/$id/contribution';
-  static String investorWithdrawal(int id) =>
-      '/more/investors/$id/withdrawal';
+  static String investorWithdrawal(int id) => '/more/investors/$id/withdrawal';
   static String investorStatement(int id) => '/more/investors/$id/statement';
   static const profitSharing = '/more/profit-sharing';
   static const profitAllocation = '/more/profit-allocation';

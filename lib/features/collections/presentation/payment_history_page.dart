@@ -39,9 +39,8 @@ class PaymentHistoryPage extends ConsumerWidget {
         children: [
           AppSearchField(
             hint: 'Search receipt, borrower, or loan no.',
-            onChanged: (v) => ref
-                .read(paymentQueryProvider.notifier)
-                .state = query.copyWith(search: v, page: 1),
+            onChanged: (v) => ref.read(paymentQueryProvider.notifier).state =
+                query.copyWith(search: v, page: 1),
           ),
           const SizedBox(height: AppSpacing.md),
           AppFilterPanel(
@@ -49,13 +48,7 @@ class PaymentHistoryPage extends ConsumerWidget {
               AppFilterOption(
                 key: 'method',
                 label: 'Method',
-                options: [
-                  'cash',
-                  'gcash',
-                  'bank_transfer',
-                  'qrph',
-                  'check',
-                ],
+                options: ['cash', 'gcash', 'bank_transfer', 'qrph', 'check'],
               ),
               AppFilterOption(
                 key: 'status',
@@ -64,12 +57,10 @@ class PaymentHistoryPage extends ConsumerWidget {
               ),
             ],
             values: query.filters,
-            onChanged: (v) => ref
-                .read(paymentQueryProvider.notifier)
-                .state = query.copyWith(filters: v, page: 1),
-            onClear: () => ref
-                .read(paymentQueryProvider.notifier)
-                .state = const ListQuery(),
+            onChanged: (v) => ref.read(paymentQueryProvider.notifier).state =
+                query.copyWith(filters: v, page: 1),
+            onClear: () => ref.read(paymentQueryProvider.notifier).state =
+                const ListQuery(),
           ),
           list.when(
             loading: () => const AppSkeletonList(),
@@ -110,9 +101,9 @@ class PaymentHistoryPage extends ConsumerWidget {
                         lastPage: page.lastPage,
                         total: page.total,
                         perPage: page.perPage,
-                        onPageChanged: (p) => ref
-                            .read(paymentQueryProvider.notifier)
-                            .state = query.copyWith(page: p),
+                        onPageChanged: (p) =>
+                            ref.read(paymentQueryProvider.notifier).state =
+                                query.copyWith(page: p),
                       ),
                     ],
                   ),
@@ -153,13 +144,20 @@ class _PaymentTile extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
+                  if (payment.borrowerName.isNotEmpty ||
+                      payment.loanNo.isNotEmpty)
+                    Text(
+                      [
+                        if (payment.borrowerName.isNotEmpty)
+                          payment.borrowerName,
+                        if (payment.loanNo.isNotEmpty) payment.loanNo,
+                      ].join('  \u00b7  '),
+                      style: theme.textTheme.labelMedium,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   Text(
-                    [
-                      if (payment.borrowerName.isNotEmpty)
-                        payment.borrowerName,
-                      if (payment.loanNo.isNotEmpty) payment.loanNo,
-                      Formatters.date(payment.paidAt),
-                    ].join('  \u00b7  '),
+                    Formatters.date(payment.paidAt),
                     style: theme.textTheme.labelMedium,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -182,11 +180,7 @@ class _PaymentTile extends StatelessWidget {
             ),
             const SizedBox(width: AppSpacing.sm),
             AppStatusBadge(status: payment.status),
-            Icon(
-              Icons.chevron_right,
-              size: 18,
-              color: scheme.onSurfaceVariant,
-            ),
+            Icon(Icons.chevron_right, size: 18, color: scheme.onSurfaceVariant),
           ],
         ),
       ),

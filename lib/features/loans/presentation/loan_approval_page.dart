@@ -9,10 +9,12 @@ import 'package:lending_app/core/utils/formatters.dart';
 import 'package:lending_app/core/widgets/app_badges.dart';
 import 'package:lending_app/core/widgets/app_buttons.dart';
 import 'package:lending_app/core/widgets/app_dialogs.dart';
+import 'package:lending_app/core/widgets/app_fields.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
 import 'package:lending_app/features/auth/application/auth_controller.dart';
 import 'package:lending_app/features/loans/application/loan_providers.dart';
+import 'package:lending_app/features/loans/application/repayment_schedule_rules.dart';
 import 'package:lending_app/features/loans/data/loan_repository.dart';
 import 'package:lending_app/shared/models/loan.dart';
 
@@ -32,16 +34,79 @@ class _LoanApprovalPageState extends ConsumerState<LoanApprovalPage> {
   bool _approving = false;
   bool _rejecting = false;
   String? _error;
+  int? _scheduleLoanId;
+  DateTime? _actualReleaseDate;
+  DateTime? _firstPaymentDate;
 
   bool get _canApprove =>
       ref.read(authControllerProvider).user?.can('loans.approve') ?? true;
 
+  DateTime _defaultFirstPaymentDate(
+    Loan loan,
+    DateTime releaseDate, {
+    DateTime? anchorDate,
+  }) {
+    return RepaymentScheduleRules.nextDateAfterRelease(
+      frequency: loan.repaymentFrequency,
+      releaseDate: releaseDate,
+      monthlyDay: loan.repaymentDayOfMonth ?? loan.firstPaymentDate?.day,
+      anchorDate: anchorDate,
+    );
+  }
+
+  void _initializeScheduleDates(Loan loan) {
+    if (_scheduleLoanId == loan.id) return;
+
+    final today = RepaymentScheduleRules.dateOnly(DateTime.now());
+    final plannedRelease = loan.plannedDisbursementDate == null
+        ? null
+        : RepaymentScheduleRules.dateOnly(loan.plannedDisbursementDate!);
+    final releaseDate = plannedRelease != null && !plannedRelease.isAfter(today)
+        ? plannedRelease
+        : today;
+    final savedFirstPayment = loan.firstPaymentDate == null
+        ? null
+        : RepaymentScheduleRules.dateOnly(loan.firstPaymentDate!);
+
+    _scheduleLoanId = loan.id;
+    _actualReleaseDate = releaseDate;
+    final termEnd = RepaymentScheduleRules.termEndDate(
+      releaseDate,
+      loan.termMonths,
+    );
+    final savedDateIsUsable =
+        savedFirstPayment != null &&
+        savedFirstPayment.isAfter(releaseDate) &&
+        !savedFirstPayment.isAfter(termEnd);
+    final cadenceAnchor =
+        savedFirstPayment != null && !savedFirstPayment.isAfter(termEnd)
+        ? savedFirstPayment
+        : null;
+    _firstPaymentDate = savedDateIsUsable
+        ? savedFirstPayment
+        : _defaultFirstPaymentDate(
+            loan,
+            releaseDate,
+            anchorDate: cadenceAnchor,
+          );
+  }
+
+  DateTime _firstPaymentFor(Loan loan, DateTime releaseDate) =>
+      _firstPaymentDate ?? _defaultFirstPaymentDate(loan, releaseDate);
+
   Future<void> _approve(Loan loan) async {
+    final releaseDate = RepaymentScheduleRules.dateOnly(
+      _actualReleaseDate ?? DateTime.now(),
+    );
+    final firstPaymentDate = _firstPaymentFor(loan, releaseDate);
     final confirm = await AppConfirmationDialog.show(
       context,
       title: 'Approve loan',
-      message: 'Approve ${loan.loanNo} for '
-          '${Formatters.peso(loan.principal)}?',
+      message:
+          'Approve ${loan.loanNo} for '
+          '${Formatters.peso(loan.principal)}?\n'
+          'Release: ${Formatters.date(releaseDate)}\n'
+          'First payment: ${Formatters.date(firstPaymentDate)}',
       confirmLabel: 'Approve',
     );
     if (!confirm || !mounted) return;
@@ -50,13 +115,19 @@ class _LoanApprovalPageState extends ConsumerState<LoanApprovalPage> {
       _error = null;
     });
     try {
-      await ref.read(loanRepositoryProvider).approve(widget.loanId);
+      await ref
+          .read(loanRepositoryProvider)
+          .approve(
+            widget.loanId,
+            disbursedAt: releaseDate,
+            firstPaymentDate: firstPaymentDate,
+          );
       ref.invalidate(loanDetailProvider(widget.loanId));
       ref.invalidate(loanListProvider);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Loan approved')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Loan approved')));
       _exit();
     } on ApiException catch (e) {
       setState(() => _error = e.message);
@@ -73,16 +144,15 @@ class _LoanApprovalPageState extends ConsumerState<LoanApprovalPage> {
       _error = null;
     });
     try {
-      await ref.read(loanRepositoryProvider).reject(
-            widget.loanId,
-            reason: reason.isEmpty ? null : reason,
-          );
+      await ref
+          .read(loanRepositoryProvider)
+          .reject(widget.loanId, reason: reason.isEmpty ? null : reason);
       ref.invalidate(loanDetailProvider(widget.loanId));
       ref.invalidate(loanListProvider);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Loan rejected')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Loan rejected')));
       _exit();
     } on ApiException catch (e) {
       setState(() => _error = e.message);
@@ -137,15 +207,13 @@ class _LoanApprovalPageState extends ConsumerState<LoanApprovalPage> {
     return AppPageScaffold(
       title: 'Loan approval',
       maxWidth: AppDimensions.formMaxWidth,
-      onRefresh: () async =>
-          ref.invalidate(loanDetailProvider(widget.loanId)),
+      onRefresh: () async => ref.invalidate(loanDetailProvider(widget.loanId)),
       child: detail.when(
         loading: () => const AppLoadingState(height: 300),
         error: (e, _) => AppErrorState(
           message: e.toString(),
           height: 300,
-          onRetry: () =>
-              ref.invalidate(loanDetailProvider(widget.loanId)),
+          onRetry: () => ref.invalidate(loanDetailProvider(widget.loanId)),
         ),
         data: (loan) => _buildBody(context, loan),
       ),
@@ -153,17 +221,20 @@ class _LoanApprovalPageState extends ConsumerState<LoanApprovalPage> {
   }
 
   Widget _buildBody(BuildContext context, Loan loan) {
+    _initializeScheduleDates(loan);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final busy = _approving || _rejecting;
+    final releaseDate = _actualReleaseDate!;
+    final firstPaymentDate = _firstPaymentFor(loan, releaseDate);
+    final frequencyLabel = RepaymentScheduleRules.frequencyLabel(
+      loan.repaymentFrequency,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_error != null) ...[
-          Text(
-            _error!,
-            style: TextStyle(color: scheme.error),
-          ),
+          Text(_error!, style: TextStyle(color: scheme.error)),
           const SizedBox(height: AppSpacing.md),
         ],
         // ── Application summary ─────────────────────────────────────
@@ -177,16 +248,12 @@ class _LoanApprovalPageState extends ConsumerState<LoanApprovalPage> {
           child: Column(
             children: [
               Padding(
-                padding:
-                    const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
                 child: Row(
                   children: [
                     SizedBox(
                       width: 140,
-                      child: Text(
-                        'Loan',
-                        style: theme.textTheme.labelMedium,
-                      ),
+                      child: Text('Loan', style: theme.textTheme.labelMedium),
                     ),
                     Expanded(
                       child: Text(
@@ -206,7 +273,20 @@ class _LoanApprovalPageState extends ConsumerState<LoanApprovalPage> {
                 'Interest rate',
                 Formatters.percent(loan.interestRate / 100),
               ),
-              _row(context, 'Term', '${loan.termMonths} months'),
+              _row(context, 'Loan term', '${loan.termMonths} months'),
+              _row(context, 'Repayment frequency', frequencyLabel),
+              if (loan.plannedDisbursementDate != null)
+                _row(
+                  context,
+                  'Planned release',
+                  Formatters.date(loan.plannedDisbursementDate),
+                ),
+              if (loan.repaymentFrequency == 'monthly')
+                _row(
+                  context,
+                  'Monthly payment day',
+                  'Day ${loan.repaymentDayOfMonth ?? loan.firstPaymentDate?.day ?? releaseDate.day}',
+                ),
               _row(
                 context,
                 'Total payable',
@@ -215,6 +295,63 @@ class _LoanApprovalPageState extends ConsumerState<LoanApprovalPage> {
               ),
             ],
           ),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        AppDatePicker(
+          label: 'Actual release date',
+          value: releaseDate,
+          firstDate: DateTime(2000),
+          lastDate: RepaymentScheduleRules.dateOnly(DateTime.now()),
+          onChanged: (date) => setState(() {
+            final previousFirstPayment = _firstPaymentDate;
+            _actualReleaseDate = RepaymentScheduleRules.dateOnly(date);
+            if (_firstPaymentDate == null ||
+                !_firstPaymentDate!.isAfter(_actualReleaseDate!) ||
+                _firstPaymentDate!.isAfter(
+                  RepaymentScheduleRules.termEndDate(
+                    _actualReleaseDate!,
+                    loan.termMonths,
+                  ),
+                )) {
+              final termEnd = RepaymentScheduleRules.termEndDate(
+                _actualReleaseDate!,
+                loan.termMonths,
+              );
+              _firstPaymentDate = _defaultFirstPaymentDate(
+                loan,
+                _actualReleaseDate!,
+                anchorDate:
+                    previousFirstPayment != null &&
+                        !previousFirstPayment.isAfter(termEnd)
+                    ? previousFirstPayment
+                    : null,
+              );
+            }
+          }),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        AppDatePicker(
+          label: 'First payment date',
+          value: firstPaymentDate,
+          required: true,
+          firstDate: releaseDate.add(const Duration(days: 1)),
+          lastDate: RepaymentScheduleRules.termEndDate(
+            releaseDate,
+            loan.termMonths,
+          ),
+          onChanged: (date) => setState(() {
+            _firstPaymentDate = RepaymentScheduleRules.dateOnly(date);
+          }),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Text(
+          loan.repaymentFrequency == 'monthly'
+              ? 'The first due date is independent; later payments follow day '
+                    '${loan.repaymentDayOfMonth ?? loan.firstPaymentDate?.day ?? releaseDate.day}.'
+              : loan.repaymentFrequency == 'weekly'
+              ? 'Later payments repeat every 7 days on the same weekday.'
+              : 'Later payments repeat every 15 calendar days.',
+          style: theme.textTheme.bodySmall,
         ),
         const SizedBox(height: AppSpacing.xxl),
         if (!_canApprove)
@@ -270,8 +407,12 @@ class _LoanApprovalPageState extends ConsumerState<LoanApprovalPage> {
     );
   }
 
-  Widget _row(BuildContext context, String label, String value,
-      {bool emphasize = false}) {
+  Widget _row(
+    BuildContext context,
+    String label,
+    String value, {
+    bool emphasize = false,
+  }) {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),

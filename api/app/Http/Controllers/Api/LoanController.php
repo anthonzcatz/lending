@@ -4,15 +4,22 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
+use App\Models\Borrower;
 use App\Models\Loan;
 use App\Models\LoanProduct;
+use App\Models\PromiseToPay;
 use App\Services\LoanService;
+use App\Services\RepaymentScheduleService;
+use App\Services\WriteOffService;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
 class LoanController extends Controller
 {
-    public function __construct(private readonly LoanService $loans) {}
+    public function __construct(
+        private readonly LoanService $loans,
+        private readonly RepaymentScheduleService $repaymentSchedules,
+    ) {}
 
     public function index(Request $request)
     {
@@ -21,9 +28,8 @@ class LoanController extends Controller
         if ($search = $request->string('search')->trim()->toString()) {
             $query->where(function ($q) use ($search) {
                 $q->where('loan_no', 'like', "%{$search}%")
-                    ->orWhereHas('borrower', fn ($b) =>
-                        $b->where('first_name', 'like', "%{$search}%")
-                            ->orWhere('last_name', 'like', "%{$search}%"));
+                    ->orWhereHas('borrower', fn ($b) => $b->where('first_name', 'like', "%{$search}%")
+                        ->orWhere('last_name', 'like', "%{$search}%"));
             });
         }
         if ($status = $request->string('status')->trim()->toString()) {
@@ -35,6 +41,7 @@ class LoanController extends Controller
         }
 
         $dir = $request->string('sort_dir')->toString() === 'asc' ? 'asc' : 'desc';
+
         return $query->latest('created_at', $dir === 'asc' ? 'asc' : 'desc')
             ->paginate((int) $request->integer('per_page', 20));
     }
@@ -51,7 +58,18 @@ class LoanController extends Controller
             'loan_product_id' => ['required', 'exists:loan_products,id'],
             'principal' => ['required', 'numeric', 'min:1'],
             'term_months' => ['required', 'integer', 'min:1', 'max:120'],
-            'disbursement_date' => ['nullable', 'date'],
+            'planned_disbursement_date' => ['nullable', 'date_format:Y-m-d'],
+            'disbursement_date' => ['nullable', 'date_format:Y-m-d'],
+            'repayment_frequency' => [
+                'nullable',
+                'in:weekly,every_15_days,monthly',
+            ],
+            'first_payment_date' => ['nullable', 'date_format:Y-m-d'],
+            'repayment_day_of_month' => [
+                'nullable',
+                'integer',
+                'between:1,31',
+            ],
             'notes' => ['nullable', 'string'],
             'comaker_name' => ['nullable', 'string', 'max:255'],
             'comaker_phone' => ['nullable', 'string', 'max:32'],
@@ -61,7 +79,7 @@ class LoanController extends Controller
             'collateral_value' => ['nullable', 'numeric', 'min:0'],
         ]);
 
-        $borrower = \App\Models\Borrower::findOrFail($data['borrower_id']);
+        $borrower = Borrower::findOrFail($data['borrower_id']);
         abort_if(
             $borrower->risk_level === 'blacklisted',
             422,
@@ -69,6 +87,30 @@ class LoanController extends Controller
         );
 
         $product = LoanProduct::findOrFail($data['loan_product_id']);
+        $plannedDisbursementDate = $data['planned_disbursement_date']
+            ?? $data['disbursement_date']
+            ?? null;
+        $scheduleAnchor = Carbon::parse(
+            $plannedDisbursementDate ?? now()->toDateString(),
+        )->startOfDay();
+        $repaymentFrequency = $this->repaymentSchedules->normalizeFrequency(
+            $data['repayment_frequency'] ?? 'monthly',
+        );
+        $requestedFirstPaymentDate = isset($data['first_payment_date'])
+            ? Carbon::parse($data['first_payment_date'])
+            : null;
+        $repaymentDay = $repaymentFrequency === 'monthly'
+            ? ($data['repayment_day_of_month']
+                ?? $requestedFirstPaymentDate?->day
+                ?? $scheduleAnchor->day)
+            : null;
+        $firstPaymentDate = $this->repaymentSchedules->resolveFirstPaymentDate(
+            $scheduleAnchor,
+            $repaymentFrequency,
+            $repaymentDay,
+            $requestedFirstPaymentDate,
+        );
+
         $interest = round(
             $product->interest_type === 'diminishing'
                 ? $data['principal'] * ($product->interest_rate / 100 / 12)
@@ -91,6 +133,10 @@ class LoanController extends Controller
             'outstanding_principal' => $data['principal'],
             'outstanding_interest' => $interest,
             'term_months' => $data['term_months'],
+            'planned_disbursement_date' => $plannedDisbursementDate,
+            'repayment_frequency' => $repaymentFrequency,
+            'repayment_day_of_month' => $repaymentDay,
+            'first_payment_date' => $firstPaymentDate->toDateString(),
             'status' => 'pending',
             'notes' => $data['notes'] ?? null,
             'comaker_name' => $data['comaker_name'] ?? null,
@@ -102,13 +148,28 @@ class LoanController extends Controller
         ]);
 
         ActivityLog::record('loan.applied', 'loan', $loan->id);
+
         return response()->json(['data' => $loan->load('borrower', 'product')], 201);
     }
 
-    public function approve(Loan $loan)
+    public function approve(Request $request, Loan $loan)
     {
         $this->authorizePermission('loans.approve');
-        return ['data' => $this->loans->approve($loan, auth()->id())];
+        $data = $request->validate([
+            'disbursed_at' => [
+                'nullable',
+                'date_format:Y-m-d',
+                'before_or_equal:today',
+            ],
+            'first_payment_date' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+
+        return ['data' => $this->loans->approve(
+            $loan,
+            auth()->id(),
+            $data['disbursed_at'] ?? null,
+            $data['first_payment_date'] ?? null,
+        )];
     }
 
     public function reject(Request $request, Loan $loan)
@@ -118,9 +179,10 @@ class LoanController extends Controller
 
         $loan->update([
             'status' => 'rejected',
-            'notes' => trim(($loan->notes ?? '') . "\nRejected: " . $request->string('reason', '')),
+            'notes' => trim(($loan->notes ?? '')."\nRejected: ".$request->string('reason', '')),
         ]);
         ActivityLog::record('loan.rejected', 'loan', $loan->id);
+
         return ['data' => $loan->fresh()];
     }
 
@@ -163,7 +225,7 @@ class LoanController extends Controller
             'reason' => ['required', 'string', 'max:1000'],
         ]);
 
-        return ['data' => app(\App\Services\WriteOffService::class)->writeOff(
+        return ['data' => app(WriteOffService::class)->writeOff(
             $loan, $data['reason'], auth()->id(),
         )];
     }
@@ -181,7 +243,7 @@ class LoanController extends Controller
             'note' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $promise = \App\Models\PromiseToPay::create([
+        $promise = PromiseToPay::create([
             'organization_id' => $loan->organization_id,
             'loan_id' => $loan->id,
             'borrower_id' => $loan->borrower_id,
@@ -218,6 +280,7 @@ class LoanController extends Controller
         $count = Loan::withoutGlobalScopes()
             ->where('organization_id', $orgId)
             ->count() + 1;
+
         return sprintf('LN-%s-%05d', now()->format('y'), $count);
     }
 

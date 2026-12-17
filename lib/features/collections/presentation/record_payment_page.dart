@@ -26,14 +26,18 @@ import 'package:lending_app/shared/models/payment.dart';
 /// receipt. Payment is only posted after the server-side allocation
 /// preview succeeds, and only after explicit user confirmation.
 class RecordPaymentPage extends ConsumerStatefulWidget {
-  const RecordPaymentPage({super.key, this.loanId});
+  const RecordPaymentPage({
+    super.key,
+    this.loanId,
+    this.initialScheduleAllocations = const [],
+  });
 
   /// Pre-selected loan (from `?loan=<id>`).
   final int? loanId;
+  final List<SchedulePaymentAllocation> initialScheduleAllocations;
 
   @override
-  ConsumerState<RecordPaymentPage> createState() =>
-      _RecordPaymentPageState();
+  ConsumerState<RecordPaymentPage> createState() => _RecordPaymentPageState();
 }
 
 class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
@@ -62,19 +66,26 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
   bool _posting = false;
   bool _dirty = false;
   String? _error;
+  List<SchedulePaymentAllocation> _scheduleAllocations = [];
 
   int? get _loanId => _loan?.id;
-  double? get _amount =>
-      double.tryParse(_amountCtrl.text.replaceAll(',', ''));
+  double? get _amount => double.tryParse(_amountCtrl.text.replaceAll(',', ''));
+  bool get _hasTargetedAllocations => _scheduleAllocations.isNotEmpty;
+  double get _selectedScheduleTotal => _scheduleAllocations.fold<double>(
+    0,
+    (sum, allocation) => sum + allocation.amount,
+  );
 
   bool get _canPost =>
       _preview != null &&
       _previewLoanId == _loanId &&
-      _previewAmount == _amount;
+      _previewAmount == _amount &&
+      (!_hasTargetedAllocations || _preview!.scheduleAllocations.isNotEmpty);
 
   @override
   void initState() {
     super.initState();
+    _scheduleAllocations = List.of(widget.initialScheduleAllocations);
     if (widget.loanId != null) _loadPreselectedLoan();
     for (final c in [_amountCtrl, _notesCtrl]) {
       c.addListener(() => _dirty = true);
@@ -86,14 +97,25 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
       final loan = await ref
           .read(loanRepositoryProvider)
           .detail(widget.loanId!);
-      if (mounted) setState(() => _loan = loan);
+      if (mounted) {
+        setState(() {
+          _loan = loan;
+          if (_hasTargetedAllocations) {
+            final total = _selectedScheduleTotal + loan.outstandingPenalty;
+            _amountCtrl.text = total.toStringAsFixed(2);
+          }
+        });
+        _dirty = false;
+      }
     } on ApiException {
       // Leave unselected — the user can still pick a loan.
     }
   }
 
   Future<List<Loan>> _searchLoans(String query) async {
-    final page = await ref.read(loanRepositoryProvider).list(
+    final page = await ref
+        .read(loanRepositoryProvider)
+        .list(
           ListQuery(
             search: query,
             filters: const {'status': 'active,overdue,written_off'},
@@ -130,11 +152,25 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
     try {
       final preview = await ref
           .read(collectionRepositoryProvider)
-          .previewAllocation(loanId: _loanId!, amount: _amount!);
+          .previewAllocation(
+            loanId: _loanId!,
+            amount: _amount!,
+            scheduleAllocations: _hasTargetedAllocations
+                ? _scheduleAllocations
+                : null,
+          );
       setState(() {
-        _preview = preview;
-        _previewLoanId = _loanId;
-        _previewAmount = _amount;
+        if (_hasTargetedAllocations && preview.scheduleAllocations.isEmpty) {
+          _preview = null;
+          _previewLoanId = null;
+          _previewAmount = null;
+          _error =
+              'The API server does not support selected installment payments yet. Update the backend before posting this payment.';
+        } else {
+          _preview = preview;
+          _previewLoanId = _loanId;
+          _previewAmount = _amount;
+        }
       });
     } on ApiException catch (e) {
       setState(() => _error = e.message);
@@ -145,10 +181,7 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
 
   Future<void> _post() async {
     if (!_canPost || _posting) return;
-    final loanNo = ref
-        .read(loanDetailProvider(_loanId!))
-        .valueOrNull
-        ?.loanNo;
+    final loanNo = ref.read(loanDetailProvider(_loanId!)).valueOrNull?.loanNo;
     final confirmed = await AppConfirmationDialog.show(
       context,
       title: 'Post payment?',
@@ -163,19 +196,24 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
       _error = null;
     });
     try {
-      final payment =
-          await ref.read(collectionRepositoryProvider).record({
+      final payment = await ref.read(collectionRepositoryProvider).record({
         'loan_id': _loanId,
         'amount': _amount,
         'method': _method,
         'paid_at': DateFormat('yyyy-MM-dd').format(_paidAt),
         'notes': _notesCtrl.text.trim(),
+        if (_hasTargetedAllocations)
+          'schedule_allocations': _scheduleAllocations
+              .map((allocation) => allocation.toJson())
+              .toList(),
       });
       _dirty = false;
       ref
         ..invalidate(paymentHistoryProvider)
         ..invalidate(collectionDueProvider)
-        ..invalidate(collectionDashboardProvider);
+        ..invalidate(collectionDashboardProvider)
+        ..invalidate(loanDetailProvider(_loanId!))
+        ..invalidate(loanScheduleProvider(_loanId!));
       if (mounted) context.go(Routes.paymentReceipt(payment.id));
     } on ApiException catch (e) {
       setState(() => _error = e.message);
@@ -189,6 +227,10 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
     // Keep the loan number handy for the confirmation dialog.
     final loanId = _loanId;
     if (loanId != null) ref.watch(loanDetailProvider(loanId));
+    final scheduleRows = loanId == null
+        ? const <LoanSchedule>[]
+        : ref.watch(loanScheduleProvider(loanId)).valueOrNull ??
+              const <LoanSchedule>[];
     final scheme = Theme.of(context).colorScheme;
 
     return PopScope(
@@ -216,8 +258,11 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.error_outline,
-                          size: 18, color: scheme.onErrorContainer),
+                      Icon(
+                        Icons.error_outline,
+                        size: 18,
+                        color: scheme.onErrorContainer,
+                      ),
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: Text(
@@ -242,14 +287,15 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
                 itemSubtitle: (l) =>
                     'Balance ${Formatters.peso(l.outstandingTotal)}',
                 itemTrailing: (l) => l.isOverdue
-                    ? const Icon(
-                        Icons.warning_amber_outlined,
-                        size: 18,
-                      )
+                    ? const Icon(Icons.warning_amber_outlined, size: 18)
                     : null,
                 onChanged: (l) {
                   _invalidatePreview();
                   setState(() {
+                    if (l.id != _loan?.id) {
+                      _scheduleAllocations = [];
+                      _amountCtrl.clear();
+                    }
                     _loan = l;
                     _dirty = true;
                   });
@@ -258,15 +304,32 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
               ),
               const SizedBox(height: AppSpacing.lg),
               AppTextField(
-                label: 'Amount',
+                label: _hasTargetedAllocations ? 'Total payment' : 'Amount',
                 required: true,
                 controller: _amountCtrl,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 prefixIcon: Icons.payments_outlined,
+                enabled: !_hasTargetedAllocations,
                 onChanged: (_) => _invalidatePreview(),
                 validator: (v) => Validators.amount(v, min: 0.01),
               ),
+              if (_hasTargetedAllocations) ...[
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  'Calculated from the selected installments and any outstanding penalties. Partial amounts were set on the schedule.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                _SelectedInstallmentsCard(
+                  allocations: _scheduleAllocations,
+                  schedules: scheduleRows,
+                  penalty: _loan?.outstandingPenalty ?? 0,
+                ),
+              ],
               const SizedBox(height: AppSpacing.lg),
               AppDropdown<String>(
                 label: 'Payment method',
@@ -370,8 +433,12 @@ class _AllocationCard extends StatelessWidget {
     );
   }
 
-  Widget _row(BuildContext context, String label, String value,
-      {bool emphasize = false}) {
+  Widget _row(
+    BuildContext context,
+    String label,
+    String value, {
+    bool emphasize = false,
+  }) {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
@@ -384,6 +451,101 @@ class _AllocationCard extends StatelessWidget {
             style: emphasize
                 ? theme.textTheme.titleSmall
                 : theme.textTheme.bodyMedium,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SelectedInstallmentsCard extends StatelessWidget {
+  const _SelectedInstallmentsCard({
+    required this.allocations,
+    required this.schedules,
+    required this.penalty,
+  });
+
+  final List<SchedulePaymentAllocation> allocations;
+  final List<LoanSchedule> schedules;
+  final double penalty;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final scheduleById = {
+      for (final schedule in schedules) schedule.id: schedule,
+    };
+    final selectedTotal = allocations.fold<double>(
+      0,
+      (sum, allocation) => sum + allocation.amount,
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Installments to apply', style: theme.textTheme.titleSmall),
+          const SizedBox(height: AppSpacing.sm),
+          for (final allocation in allocations)
+            _allocationRow(
+              context,
+              allocation,
+              scheduleById[allocation.scheduleId],
+            ),
+          const Divider(height: AppSpacing.lg),
+          _row(
+            context,
+            'Selected installment total',
+            Formatters.peso(selectedTotal),
+          ),
+          if (penalty > 0.005)
+            _row(context, 'Outstanding penalties', Formatters.peso(penalty)),
+        ],
+      ),
+    );
+  }
+
+  Widget _row(BuildContext context, String label, String value) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: theme.textTheme.labelMedium)),
+          Text(value, style: theme.textTheme.bodyMedium),
+        ],
+      ),
+    );
+  }
+
+  Widget _allocationRow(
+    BuildContext context,
+    SchedulePaymentAllocation allocation,
+    LoanSchedule? schedule,
+  ) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              schedule == null
+                  ? 'Selected installment'
+                  : 'Installment ${schedule.installmentNo} · ${Formatters.date(schedule.dueDate)}',
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+          Text(
+            Formatters.peso(allocation.amount),
+            style: theme.textTheme.bodyMedium,
           ),
         ],
       ),

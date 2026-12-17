@@ -27,7 +27,9 @@ class LoanRepository {
   Future<Loan> detail(int id) async {
     final res = await _ref.read(apiClientProvider).get('/loans/$id');
     return Loan.fromJson(
-      Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? res ?? const {}),
+      Map<String, dynamic>.from(
+        (res as Map?)?['data'] as Map? ?? res ?? const {},
+      ),
     );
   }
 
@@ -44,26 +46,42 @@ class LoanRepository {
   Future<LoanProduct> productDetail(int id) async {
     final res = await _ref.read(apiClientProvider).get('/loan-products/$id');
     return LoanProduct.fromJson(
-      Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? res ?? const {}),
+      Map<String, dynamic>.from(
+        (res as Map?)?['data'] as Map? ?? res ?? const {},
+      ),
     );
   }
 
   Future<Loan> apply(Map<String, dynamic> body) async {
-    final res = await _ref
-        .read(apiClientProvider)
-        .post('/loans', body: body);
+    final res = await _ref.read(apiClientProvider).post('/loans', body: body);
     return Loan.fromJson(
       Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? const {}),
     );
   }
 
-  Future<Loan> approve(int id) async {
-    final res =
-        await _ref.read(apiClientProvider).post('/loans/$id/approve');
+  Future<Loan> approve(
+    int id, {
+    required DateTime disbursedAt,
+    DateTime? firstPaymentDate,
+  }) async {
+    final res = await _ref
+        .read(apiClientProvider)
+        .post(
+          '/loans/$id/approve',
+          body: {
+            'disbursed_at': _apiDate(disbursedAt),
+            if (firstPaymentDate != null)
+              'first_payment_date': _apiDate(firstPaymentDate),
+          },
+        );
     return Loan.fromJson(
       Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? const {}),
     );
   }
+
+  String _apiDate(DateTime date) =>
+      '${date.year}-${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
 
   Future<Loan> reject(int id, {String? reason}) async {
     final res = await _ref
@@ -75,18 +93,16 @@ class LoanRepository {
   }
 
   Future<List<LoanSchedule>> schedule(int id) async {
-    final res =
-        await _ref.read(apiClientProvider).get('/loans/$id/schedule');
+    final res = await _ref.read(apiClientProvider).get('/loans/$id/schedule');
     return ((res as Map?)?['data'] as List? ?? res as List? ?? const [])
         .map((e) => LoanSchedule.fromJson(e as Map<String, dynamic>))
         .toList();
   }
 
   Future<Loan> settle(int id, {required double amount, String? method}) async {
-    final res = await _ref.read(apiClientProvider).post(
-      '/loans/$id/settle',
-      body: {'amount': amount, 'method': ?method},
-    );
+    final res = await _ref
+        .read(apiClientProvider)
+        .post('/loans/$id/settle', body: {'amount': amount, 'method': ?method});
     return Loan.fromJson(
       Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? const {}),
     );
@@ -102,8 +118,9 @@ class LoanRepository {
   }
 
   Future<List<PromiseToPay>> promises(int loanId) async {
-    final res =
-        await _ref.read(apiClientProvider).get('/loans/$loanId/promises');
+    final res = await _ref
+        .read(apiClientProvider)
+        .get('/loans/$loanId/promises');
     return ((res as Map?)?['data'] as List? ?? const [])
         .map((e) => PromiseToPay.fromJson(e as Map<String, dynamic>))
         .toList();
@@ -115,15 +132,17 @@ class LoanRepository {
     double? amount,
     String? note,
   }) async {
-    final res = await _ref.read(apiClientProvider).post(
-      '/loans/$loanId/promises',
-      body: {
-        'promised_date':
-            '${promisedDate.year}-${promisedDate.month.toString().padLeft(2, '0')}-${promisedDate.day.toString().padLeft(2, '0')}',
-        'amount': ?amount,
-        if (note != null && note.isNotEmpty) 'note': note,
-      },
-    );
+    final res = await _ref
+        .read(apiClientProvider)
+        .post(
+          '/loans/$loanId/promises',
+          body: {
+            'promised_date':
+                '${promisedDate.year}-${promisedDate.month.toString().padLeft(2, '0')}-${promisedDate.day.toString().padLeft(2, '0')}',
+            'amount': ?amount,
+            if (note != null && note.isNotEmpty) 'note': note,
+          },
+        );
     return PromiseToPay.fromJson(
       Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? const {}),
     );

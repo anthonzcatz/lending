@@ -20,8 +20,7 @@ class ProfitAllocationPage extends ConsumerStatefulWidget {
       _ProfitAllocationPageState();
 }
 
-class _ProfitAllocationPageState
-    extends ConsumerState<ProfitAllocationPage> {
+class _ProfitAllocationPageState extends ConsumerState<ProfitAllocationPage> {
   static final _periodFormat = DateFormat('yyyy-MM');
 
   late String _period;
@@ -74,8 +73,7 @@ class _ProfitAllocationPageState
     return AppPageScaffold(
       title: 'Profit allocation',
       maxWidth: 860,
-      onRefresh: () async =>
-          ref.invalidate(allocationPreviewProvider(_period)),
+      onRefresh: () async => ref.invalidate(allocationPreviewProvider(_period)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -84,7 +82,7 @@ class _ProfitAllocationPageState
             value: _period,
             items: [
               for (final p in _periods)
-                DropdownMenuItem(value: p, child: Text(p)),
+                DropdownMenuItem(value: p, child: Text(Formatters.auto(p))),
             ],
             onChanged: (v) {
               if (v != null) setState(() => _period = v);
@@ -96,8 +94,7 @@ class _ProfitAllocationPageState
             error: (e, _) => AppErrorState(
               message: e.toString(),
               height: 300,
-              onRetry: () =>
-                  ref.invalidate(allocationPreviewProvider(_period)),
+              onRetry: () => ref.invalidate(allocationPreviewProvider(_period)),
             ),
             data: (payload) {
               final rows = _rows(payload);
@@ -105,8 +102,7 @@ class _ProfitAllocationPageState
               if (rows.isEmpty) {
                 return const AppEmptyState(
                   title: 'No allocation for this period',
-                  message:
-                      'Pick another month or record profit first.',
+                  message: 'Pick another month or record profit first.',
                   icon: Icons.calculate_outlined,
                   height: 260,
                 );
@@ -116,7 +112,8 @@ class _ProfitAllocationPageState
                 children: [
                   if (total != null) ...[
                     AppSummaryCard(
-                      label: 'Distributable profit · $_period',
+                      label:
+                          'Distributable profit · ${Formatters.auto(_period)}',
                       value: total,
                       icon: Icons.account_balance_wallet_outlined,
                     ),
@@ -168,8 +165,11 @@ class _AllocationRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = (row['investor_name'] ?? row['name'] ?? '—').toString();
     final share = _num(row, const ['share_percent', 'share', 'percent']);
-    final amount =
-        _num(row, const ['amount', 'allocated_amount', 'allocation']);
+    final amount = _num(row, const [
+      'amount',
+      'allocated_amount',
+      'allocation',
+    ]);
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.lg,
@@ -194,10 +194,7 @@ class _AllocationRow extends StatelessWidget {
               ],
             ),
           ),
-          Text(
-            Formatters.peso(amount),
-            style: theme.textTheme.titleSmall,
-          ),
+          Text(Formatters.peso(amount), style: theme.textTheme.titleSmall),
         ],
       ),
     );

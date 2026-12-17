@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
 
 import '../config/app_config.dart';
 import '../theme/app_spacing.dart';
+import '../utils/formatters.dart';
 
 /// Standard text field with label above, error support.
 class AppTextField extends StatelessWidget {
@@ -68,8 +68,7 @@ class AppTextField extends StatelessWidget {
           textCapitalization: textCapitalization,
           decoration: InputDecoration(
             hintText: hint,
-            prefixIcon:
-                prefixIcon == null ? null : Icon(prefixIcon, size: 20),
+            prefixIcon: prefixIcon == null ? null : Icon(prefixIcon, size: 20),
             suffixIcon: suffix,
           ),
         ),
@@ -238,9 +237,7 @@ class AppDatePicker extends StatelessWidget {
               suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
             ),
             child: Text(
-              value == null
-                  ? 'Select date'
-                  : DateFormat('MMM d, yyyy').format(value!),
+              value == null ? 'Select date' : Formatters.date(value),
               style: theme.textTheme.bodyMedium,
             ),
           ),

@@ -16,6 +16,7 @@ import 'package:lending_app/core/widgets/app_fields.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/features/borrowers/data/borrower_repository.dart';
 import 'package:lending_app/features/loans/application/loan_providers.dart';
+import 'package:lending_app/features/loans/application/repayment_schedule_rules.dart';
 import 'package:lending_app/features/loans/data/loan_repository.dart';
 import 'package:lending_app/shared/models/borrower.dart';
 import 'package:lending_app/shared/models/loan.dart';
@@ -49,7 +50,11 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
   int? _productId;
   String? _collateralType;
   int? _term;
-  DateTime? _disbursementDate;
+  DateTime? _plannedDisbursementDate;
+  DateTime? _firstPaymentDate;
+  int? _monthlyPaymentDay;
+  String _repaymentFrequency = 'monthly';
+  bool _monthlyPaymentDayCustomized = false;
 
   bool _saving = false;
   bool _dirty = false;
@@ -58,8 +63,57 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
   @override
   void initState() {
     super.initState();
+    final today = RepaymentScheduleRules.dateOnly(DateTime.now());
+    _monthlyPaymentDay = today.day;
+    _firstPaymentDate = RepaymentScheduleRules.firstPaymentDate(
+      frequency: 'monthly',
+      releaseDate: today,
+      monthlyDay: today.day,
+    );
     _amount.addListener(() => _dirty = true);
     if (widget.borrowerId != null) _loadPreselectedBorrower();
+  }
+
+  void _refreshFirstPaymentDate({
+    bool resetMonthlyDay = false,
+    bool preserveCadence = false,
+  }) {
+    final releaseDate = RepaymentScheduleRules.dateOnly(
+      _plannedDisbursementDate ?? DateTime.now(),
+    );
+    final previousFirstPayment = _firstPaymentDate;
+    if (_repaymentFrequency == 'monthly') {
+      if (resetMonthlyDay && !_monthlyPaymentDayCustomized) {
+        _monthlyPaymentDay = releaseDate.day;
+      }
+    }
+
+    if (preserveCadence && previousFirstPayment != null) {
+      final termEnd = _term == null
+          ? DateTime(2100)
+          : RepaymentScheduleRules.termEndDate(releaseDate, _term!);
+      if (previousFirstPayment.isAfter(releaseDate) &&
+          !previousFirstPayment.isAfter(termEnd)) {
+        _firstPaymentDate = previousFirstPayment;
+        return;
+      }
+
+      _firstPaymentDate = RepaymentScheduleRules.nextDateAfterRelease(
+        frequency: _repaymentFrequency,
+        releaseDate: releaseDate,
+        monthlyDay: _monthlyPaymentDay,
+        anchorDate: previousFirstPayment.isAfter(termEnd)
+            ? null
+            : previousFirstPayment,
+      );
+      return;
+    }
+
+    _firstPaymentDate = RepaymentScheduleRules.firstPaymentDate(
+      frequency: _repaymentFrequency,
+      releaseDate: releaseDate,
+      monthlyDay: _monthlyPaymentDay,
+    );
   }
 
   Future<void> _loadPreselectedBorrower() async {
@@ -74,7 +128,9 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
   }
 
   Future<List<Borrower>> _searchBorrowers(String query) async {
-    final page = await ref.read(borrowerRepositoryProvider).list(
+    final page = await ref
+        .read(borrowerRepositoryProvider)
+        .list(
           ListQuery(
             search: query,
             filters: const {'status': 'active'},
@@ -99,6 +155,16 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
   Future<void> _save(LoanProduct? product) async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     if (product == null) return;
+    final releaseAnchor = RepaymentScheduleRules.dateOnly(
+      _plannedDisbursementDate ?? DateTime.now(),
+    );
+    final firstPaymentDate =
+        _firstPaymentDate ??
+        RepaymentScheduleRules.firstPaymentDate(
+          frequency: _repaymentFrequency,
+          releaseDate: releaseAnchor,
+          monthlyDay: _monthlyPaymentDay,
+        );
     final confirm = await AppConfirmationDialog.show(
       context,
       title: 'Submit application',
@@ -116,9 +182,14 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
         'loan_product_id': product.id,
         'principal': double.parse(_amount.text.replaceAll(',', '')),
         'term_months': _term,
-        if (_disbursementDate != null)
-          'disbursement_date':
-              DateFormat('yyyy-MM-dd').format(_disbursementDate!),
+        if (_plannedDisbursementDate != null)
+          'planned_disbursement_date': DateFormat(
+            'yyyy-MM-dd',
+          ).format(_plannedDisbursementDate!),
+        'repayment_frequency': _repaymentFrequency,
+        'first_payment_date': DateFormat('yyyy-MM-dd').format(firstPaymentDate),
+        if (_repaymentFrequency == 'monthly')
+          'repayment_day_of_month': _monthlyPaymentDay,
         if (_comakerName.text.trim().isNotEmpty)
           'comaker_name': _comakerName.text.trim(),
         if (_comakerPhone.text.trim().isNotEmpty)
@@ -211,24 +282,24 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
                   _borrower = b;
                   _dirty = true;
                 }),
-                validator: (v) =>
-                    v == null ? 'Borrower is required' : null,
+                validator: (v) => v == null ? 'Borrower is required' : null,
               ),
               if (_borrower != null && _borrower!.riskLevel != 'normal') ...[
                 Container(
                   padding: const EdgeInsets.all(AppSpacing.md),
                   decoration: BoxDecoration(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .errorContainer
-                        .withValues(alpha: 0.35),
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.errorContainer.withValues(alpha: 0.35),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.warning_amber_rounded,
-                          size: 18,
-                          color: Theme.of(context).colorScheme.error),
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 18,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: Text(
@@ -295,7 +366,7 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
               ),
               const SizedBox(height: AppSpacing.lg),
               AppDropdown<int>(
-                label: 'Term (months)',
+                label: 'Loan term (months)',
                 required: true,
                 value: _term,
                 hint: 'Select term',
@@ -307,19 +378,151 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
                 ],
                 onChanged: (v) => setState(() {
                   _term = v;
+                  if (v != null &&
+                      _firstPaymentDate != null &&
+                      _firstPaymentDate!.isAfter(
+                        RepaymentScheduleRules.termEndDate(
+                          _plannedDisbursementDate ?? DateTime.now(),
+                          v,
+                        ),
+                      )) {
+                    _refreshFirstPaymentDate(preserveCadence: true);
+                  }
                   _dirty = true;
                 }),
                 validator: (v) => v == null ? 'Term is required' : null,
               ),
               const SizedBox(height: AppSpacing.lg),
               AppDatePicker(
-                label: 'Disbursement date',
-                value: _disbursementDate,
+                label: 'Planned release date',
+                value: _plannedDisbursementDate,
                 onChanged: (d) => setState(() {
-                  _disbursementDate = d;
+                  _plannedDisbursementDate = RepaymentScheduleRules.dateOnly(d);
+                  _refreshFirstPaymentDate(
+                    resetMonthlyDay: true,
+                    preserveCadence: true,
+                  );
                   _dirty = true;
                 }),
               ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                'The actual release date is confirmed when the loan is approved and funds are released.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              AppDropdown<String>(
+                label: 'Repayment frequency',
+                required: true,
+                value: _repaymentFrequency,
+                items: const [
+                  DropdownMenuItem(
+                    value: 'weekly',
+                    child: Text('Weekly (every 7 days)'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'every_15_days',
+                    child: Text('Every 15 days'),
+                  ),
+                  DropdownMenuItem(value: 'monthly', child: Text('Monthly')),
+                ],
+                onChanged: (frequency) {
+                  if (frequency == null) return;
+                  setState(() {
+                    _repaymentFrequency = frequency;
+                    _refreshFirstPaymentDate(resetMonthlyDay: true);
+                    _dirty = true;
+                  });
+                },
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              if (_repaymentFrequency == 'monthly') ...[
+                AppDropdown<int>(
+                  label: 'Monthly payment day',
+                  required: true,
+                  value: _monthlyPaymentDay,
+                  items: [
+                    for (var day = 1; day <= 31; day++)
+                      DropdownMenuItem(
+                        value: day,
+                        child: Text(
+                          day == 31
+                              ? 'Day 31 (last day in shorter months)'
+                              : 'Day $day',
+                        ),
+                      ),
+                  ],
+                  onChanged: (day) {
+                    if (day == null) return;
+                    setState(() {
+                      _monthlyPaymentDay = day;
+                      _monthlyPaymentDayCustomized = true;
+                      _refreshFirstPaymentDate();
+                      _dirty = true;
+                    });
+                  },
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                AppDatePicker(
+                  label: 'First payment date',
+                  value: _firstPaymentDate,
+                  required: true,
+                  firstDate: RepaymentScheduleRules.dateOnly(
+                    (_plannedDisbursementDate ?? DateTime.now()).add(
+                      const Duration(days: 1),
+                    ),
+                  ),
+                  lastDate: _term == null
+                      ? DateTime(2100)
+                      : RepaymentScheduleRules.termEndDate(
+                          _plannedDisbursementDate ?? DateTime.now(),
+                          _term!,
+                        ),
+                  onChanged: (date) => setState(() {
+                    _firstPaymentDate = RepaymentScheduleRules.dateOnly(date);
+                    if (!_monthlyPaymentDayCustomized) {
+                      _monthlyPaymentDay = date.day;
+                      _monthlyPaymentDayCustomized = true;
+                    }
+                    _dirty = true;
+                  }),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  'Monthly payments recur on day '
+                  '${_monthlyPaymentDay ?? '—'}. Short months use their last day, '
+                  'then return to the selected day.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ] else ...[
+                AppDatePicker(
+                  label: 'First payment date',
+                  value: _firstPaymentDate,
+                  required: true,
+                  firstDate: RepaymentScheduleRules.dateOnly(
+                    (_plannedDisbursementDate ?? DateTime.now()).add(
+                      const Duration(days: 1),
+                    ),
+                  ),
+                  lastDate: _term == null
+                      ? DateTime(2100)
+                      : RepaymentScheduleRules.termEndDate(
+                          _plannedDisbursementDate ?? DateTime.now(),
+                          _term!,
+                        ),
+                  onChanged: (date) => setState(() {
+                    _firstPaymentDate = RepaymentScheduleRules.dateOnly(date);
+                    _dirty = true;
+                  }),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  _repaymentFrequency == 'weekly'
+                      ? 'Following payments repeat every 7 days on the same weekday.'
+                      : 'Following payments repeat every 15 calendar days from this date.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
               const SizedBox(height: AppSpacing.xxl),
               Text(
                 'Co-maker (optional)',
@@ -364,9 +567,15 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
                 value: _collateralType,
                 hint: 'Select type',
                 items: const [
-                  DropdownMenuItem(value: 'real_estate', child: Text('Real estate')),
+                  DropdownMenuItem(
+                    value: 'real_estate',
+                    child: Text('Real estate'),
+                  ),
                   DropdownMenuItem(value: 'vehicle', child: Text('Vehicle')),
-                  DropdownMenuItem(value: 'appliance', child: Text('Appliance/gadget')),
+                  DropdownMenuItem(
+                    value: 'appliance',
+                    child: Text('Appliance/gadget'),
+                  ),
                   DropdownMenuItem(value: 'jewelry', child: Text('Jewelry')),
                   DropdownMenuItem(value: 'atm_card', child: Text('ATM card')),
                   DropdownMenuItem(value: 'other', child: Text('Other')),

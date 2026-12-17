@@ -1,3 +1,5 @@
+import '../../core/utils/api_date.dart';
+
 class LoanProduct {
   const LoanProduct({
     required this.id,
@@ -13,17 +15,17 @@ class LoanProduct {
   });
 
   factory LoanProduct.fromJson(Map<String, dynamic> json) => LoanProduct(
-        id: (json['id'] as num).toInt(),
-        name: json['name'] as String? ?? '',
-        description: json['description'] as String?,
-        interestRate: (json['interest_rate'] as num?)?.toDouble() ?? 0,
-        interestType: json['interest_type'] as String? ?? 'flat',
-        termMonths: (json['term_months'] as num?)?.toInt() ?? 0,
-        minAmount: (json['min_amount'] as num?)?.toDouble() ?? 0,
-        maxAmount: (json['max_amount'] as num?)?.toDouble() ?? 0,
-        penaltyRate: (json['penalty_rate'] as num?)?.toDouble() ?? 0,
-        isActive: json['is_active'] as bool? ?? true,
-      );
+    id: (json['id'] as num).toInt(),
+    name: json['name'] as String? ?? '',
+    description: json['description'] as String?,
+    interestRate: (json['interest_rate'] as num?)?.toDouble() ?? 0,
+    interestType: json['interest_type'] as String? ?? 'flat',
+    termMonths: (json['term_months'] as num?)?.toInt() ?? 0,
+    minAmount: (json['min_amount'] as num?)?.toDouble() ?? 0,
+    maxAmount: (json['max_amount'] as num?)?.toDouble() ?? 0,
+    penaltyRate: (json['penalty_rate'] as num?)?.toDouble() ?? 0,
+    isActive: json['is_active'] as bool? ?? true,
+  );
 
   final int id;
   final String name;
@@ -54,6 +56,10 @@ class Loan {
     this.termMonths = 0,
     this.status = 'pending',
     this.disbursedAt,
+    this.plannedDisbursementDate,
+    this.repaymentFrequency = 'monthly',
+    this.repaymentDayOfMonth,
+    this.firstPaymentDate,
     this.maturityDate,
     this.nextDueDate,
     this.nextDueAmount = 0,
@@ -69,45 +75,48 @@ class Loan {
   });
 
   factory Loan.fromJson(Map<String, dynamic> json) => Loan(
-        id: (json['id'] as num).toInt(),
-        loanNo: json['loan_no'] as String? ?? '',
-        borrowerId: (json['borrower_id'] as num).toInt(),
-        borrowerName: json['borrower_name'] as String? ??
-            (json['borrower'] as Map?)?['name'] as String? ??
-            '',
-        productName: json['product_name'] as String? ??
-            (json['product'] as Map?)?['name'] as String? ??
-            '',
-        principal: (json['principal'] as num?)?.toDouble() ?? 0,
-        interestRate: (json['interest_rate'] as num?)?.toDouble() ?? 0,
-        interestAmount: (json['interest_amount'] as num?)?.toDouble() ?? 0,
-        totalPayable: (json['total_payable'] as num?)?.toDouble() ?? 0,
-        outstandingPrincipal:
-            (json['outstanding_principal'] as num?)?.toDouble() ?? 0,
-        outstandingInterest:
-            (json['outstanding_interest'] as num?)?.toDouble() ?? 0,
-        outstandingPenalty:
-            (json['outstanding_penalty'] as num?)?.toDouble() ?? 0,
-        termMonths: (json['term_months'] as num?)?.toInt() ?? 0,
-        status: json['status'] as String? ?? 'pending',
-        disbursedAt: DateTime.tryParse(json['disbursed_at'] as String? ?? '')
-            ?.toLocal(),
-        maturityDate: DateTime.tryParse(json['maturity_date'] as String? ?? '')
-            ?.toLocal(),
-        nextDueDate: DateTime.tryParse(json['next_due_date'] as String? ?? '')
-            ?.toLocal(),
-        nextDueAmount: (json['next_due_amount'] as num?)?.toDouble() ?? 0,
-        branchName: json['branch_name'] as String?,
-        writtenOffAt: DateTime.tryParse(json['written_off_at'] as String? ?? '')
-            ?.toLocal(),
-        writeOffReason: json['write_off_reason'] as String?,
-        comakerName: json['comaker_name'] as String?,
-        comakerPhone: json['comaker_phone'] as String?,
-        comakerRelation: json['comaker_relation'] as String?,
-        collateralType: json['collateral_type'] as String?,
-        collateralDescription: json['collateral_description'] as String?,
-        collateralValue: (json['collateral_value'] as num?)?.toDouble(),
-      );
+    id: (json['id'] as num).toInt(),
+    loanNo: json['loan_no'] as String? ?? '',
+    borrowerId: (json['borrower_id'] as num).toInt(),
+    borrowerName:
+        json['borrower_name'] as String? ??
+        (json['borrower'] as Map?)?['name'] as String? ??
+        '',
+    productName:
+        json['product_name'] as String? ??
+        (json['product'] as Map?)?['name'] as String? ??
+        '',
+    principal: (json['principal'] as num?)?.toDouble() ?? 0,
+    interestRate: (json['interest_rate'] as num?)?.toDouble() ?? 0,
+    interestAmount: (json['interest_amount'] as num?)?.toDouble() ?? 0,
+    totalPayable: (json['total_payable'] as num?)?.toDouble() ?? 0,
+    outstandingPrincipal:
+        (json['outstanding_principal'] as num?)?.toDouble() ?? 0,
+    outstandingInterest:
+        (json['outstanding_interest'] as num?)?.toDouble() ?? 0,
+    outstandingPenalty: (json['outstanding_penalty'] as num?)?.toDouble() ?? 0,
+    termMonths: (json['term_months'] as num?)?.toInt() ?? 0,
+    status: json['status'] as String? ?? 'pending',
+    disbursedAt: parseApiDate(json['disbursed_at']),
+    plannedDisbursementDate: parseApiDate(json['planned_disbursement_date']),
+    repaymentFrequency: json['repayment_frequency'] as String? ?? 'monthly',
+    repaymentDayOfMonth: (json['repayment_day_of_month'] as num?)?.toInt(),
+    firstPaymentDate: parseApiDate(json['first_payment_date']),
+    maturityDate: parseApiDate(json['maturity_date']),
+    nextDueDate: parseApiDate(json['next_due_date']),
+    nextDueAmount: (json['next_due_amount'] as num?)?.toDouble() ?? 0,
+    branchName: json['branch_name'] as String?,
+    writtenOffAt: DateTime.tryParse(
+      json['written_off_at'] as String? ?? '',
+    )?.toLocal(),
+    writeOffReason: json['write_off_reason'] as String?,
+    comakerName: json['comaker_name'] as String?,
+    comakerPhone: json['comaker_phone'] as String?,
+    comakerRelation: json['comaker_relation'] as String?,
+    collateralType: json['collateral_type'] as String?,
+    collateralDescription: json['collateral_description'] as String?,
+    collateralValue: (json['collateral_value'] as num?)?.toDouble(),
+  );
 
   final int id;
   final String loanNo;
@@ -124,6 +133,10 @@ class Loan {
   final int termMonths;
   final String status;
   final DateTime? disbursedAt;
+  final DateTime? plannedDisbursementDate;
+  final String repaymentFrequency;
+  final int? repaymentDayOfMonth;
+  final DateTime? firstPaymentDate;
   final DateTime? maturityDate;
   final DateTime? nextDueDate;
   final double nextDueAmount;
@@ -163,18 +176,16 @@ class LoanSchedule {
   });
 
   factory LoanSchedule.fromJson(Map<String, dynamic> json) => LoanSchedule(
-        id: (json['id'] as num).toInt(),
-        loanId: (json['loan_id'] as num).toInt(),
-        installmentNo: (json['installment_no'] as num?)?.toInt() ?? 0,
-        dueDate: DateTime.tryParse(json['due_date'] as String? ?? '')
-                ?.toLocal() ??
-            DateTime(1970),
-        amountDue: (json['amount_due'] as num?)?.toDouble() ?? 0,
-        principalDue: (json['principal_due'] as num?)?.toDouble() ?? 0,
-        interestDue: (json['interest_due'] as num?)?.toDouble() ?? 0,
-        amountPaid: (json['amount_paid'] as num?)?.toDouble() ?? 0,
-        status: json['status'] as String? ?? 'pending',
-      );
+    id: (json['id'] as num).toInt(),
+    loanId: (json['loan_id'] as num).toInt(),
+    installmentNo: (json['installment_no'] as num?)?.toInt() ?? 0,
+    dueDate: parseApiDate(json['due_date']) ?? DateTime(1970),
+    amountDue: (json['amount_due'] as num?)?.toDouble() ?? 0,
+    principalDue: (json['principal_due'] as num?)?.toDouble() ?? 0,
+    interestDue: (json['interest_due'] as num?)?.toDouble() ?? 0,
+    amountPaid: (json['amount_paid'] as num?)?.toDouble() ?? 0,
+    status: json['status'] as String? ?? 'pending',
+  );
 
   final int id;
   final int loanId;
