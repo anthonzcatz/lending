@@ -37,8 +37,7 @@ class _BorrowerDocumentsPageState
   static const _types = <(String, String)>[
     ('valid_id', 'Valid ID'),
     ('contract', 'Contract / agreement'),
-    ('proof_of_income', 'Proof of income'),
-    ('photo', 'Photo'),
+    ('proof_of_billing', 'Proof of billing'),
     ('document', 'Other document'),
   ];
 
@@ -57,6 +56,10 @@ class _BorrowerDocumentsPageState
     );
     if (picked == null || picked.files.isEmpty) return;
     final file = picked.files.first;
+    if (file.size > 10 * 1024 * 1024) {
+      _snack('Files must be 10 MB or smaller.');
+      return;
+    }
     final bytes = file.bytes;
     if (bytes == null) {
       _snack('Could not read the selected file.');
@@ -223,6 +226,7 @@ class _DocumentTile extends StatelessWidget {
   String _typeLabel(String type) => switch (type) {
         'valid_id' => 'Valid ID',
         'contract' => 'Contract',
+        'proof_of_billing' => 'Proof of billing',
         'proof_of_income' => 'Proof of income',
         'photo' => 'Photo',
         _ => 'Document',

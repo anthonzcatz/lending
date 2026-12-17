@@ -167,6 +167,12 @@ abstract final class AppColors {
   static Color primaryAccentFor(Brightness brightness) =>
       brightness == Brightness.dark ? const Color(0xFF7EA8D8) : primary;
 
+  static Color successAccentFor(Brightness brightness) =>
+      brightness == Brightness.dark ? const Color(0xFF6FCF9F) : success;
+
+  static Color infoAccentFor(Brightness brightness) =>
+      brightness == Brightness.dark ? const Color(0xFF5BB8EB) : info;
+
   static Color warningAccentFor(Brightness brightness) =>
       brightness == Brightness.dark ? const Color(0xFFE3B55B) : warning;
 

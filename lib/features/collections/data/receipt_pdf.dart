@@ -201,9 +201,18 @@ Future<Uint8List> buildReceiptPdf(
           allocationRow('Penalty charges', payment.penaltyPaid),
           allocationRow('Interest', payment.interestPaid),
           allocationRow('Principal', payment.principalPaid),
+          allocationRow('Excess / overpayment', payment.excessAmount),
           pw.SizedBox(height: 2),
           divider,
-          allocationRow('Total applied', payment.amount, bold: true),
+          allocationRow('Total received', payment.amount, bold: true),
+          pw.SizedBox(height: 4),
+          row(
+            'Remaining balance',
+            payment.remainingBalance == null
+                ? 'Not recorded for this payment'
+                : peso(payment.remainingBalance!),
+            bold: true,
+          ),
 
           pw.Spacer(),
 

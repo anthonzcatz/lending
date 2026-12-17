@@ -6,18 +6,18 @@ use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\Borrower;
 use App\Models\BorrowerDocument;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class BorrowerController extends Controller
 {
     public function index(Request $request)
     {
         $query = Borrower::query()
-            ->withCount(['loans as active_loans' => fn ($q) =>
-                $q->whereIn('status', ['active', 'overdue'])])
-            ->withSum(['loans as total_outstanding' => fn ($q) =>
-                $q->whereIn('status', ['active', 'overdue'])],
+            ->withCount(['loans as active_loans' => fn ($q) => $q->whereIn('status', ['active', 'overdue'])])
+            ->withSum(['loans as total_outstanding' => fn ($q) => $q->whereIn('status', ['active', 'overdue'])],
                 \DB::raw('outstanding_principal + outstanding_interest + outstanding_penalty'));
 
         if ($search = $request->string('search')->trim()->toString()) {
@@ -45,8 +45,7 @@ class BorrowerController extends Controller
 
     public function show(Borrower $borrower)
     {
-        return ['data' => $borrower->loadCount(['loans as active_loans' => fn ($q) =>
-            $q->whereIn('status', ['active', 'overdue'])])];
+        return ['data' => $borrower->loadCount(['loans as active_loans' => fn ($q) => $q->whereIn('status', ['active', 'overdue'])])];
     }
 
     public function store(Request $request)
@@ -99,10 +98,12 @@ class BorrowerController extends Controller
         return ['data' => $borrower->documents()->latest()->get()];
     }
 
-    public function storeDocument(Request $request, Borrower $borrower)
-    {
+    public function storeDocument(
+        Request $request,
+        Borrower $borrower,
+    ): JsonResponse {
         $request->validate([
-            'file' => ['required', 'file', 'max:10240'],
+            'file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
             'type' => ['nullable', 'string', 'max:32'],
         ]);
 
@@ -129,12 +130,17 @@ class BorrowerController extends Controller
         return response()->json(['data' => $doc], 201);
     }
 
-    public function downloadDocument(BorrowerDocument $document)
+    public function downloadDocument(BorrowerDocument $document): StreamedResponse
     {
+        $borrowerOrganizationId = Borrower::withoutGlobalScopes()
+            ->whereKey($document->borrower_id)
+            ->value('organization_id');
+
         abort_unless(
-            $document->borrower->organization_id === auth()->user()->organization_id,
+            (int) $borrowerOrganizationId === (int) auth()->user()->organization_id,
             403,
         );
+
         return Storage::disk('local')->download($document->path, $document->name);
     }
 
@@ -159,6 +165,7 @@ class BorrowerController extends Controller
         $count = Borrower::withoutGlobalScopes()
             ->where('organization_id', $orgId)
             ->count() + 1;
+
         return sprintf('BRW-%05d', $count);
     }
 }

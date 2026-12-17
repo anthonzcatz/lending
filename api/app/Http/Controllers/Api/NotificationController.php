@@ -7,7 +7,7 @@ use Illuminate\Http\Request;
 
 class NotificationController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request): array
     {
         return ['data' => $request->user()
             ->notifications()
@@ -19,15 +19,19 @@ class NotificationController extends Controller
                 'title' => $n->data['title'] ?? 'Notification',
                 'body' => $n->data['body'] ?? '',
                 'type' => $n->data['type'] ?? 'info',
+                'loan_id' => $n->data['loan_id'] ?? null,
+                'payment_id' => $n->data['payment_id'] ?? null,
+                'date' => $n->data['date'] ?? null,
                 'read_at' => $n->read_at?->toIso8601String(),
                 'created_at' => $n->created_at->toIso8601String(),
             ])];
     }
 
-    public function markRead(Request $request, string $id)
+    public function markRead(Request $request, string $id): array
     {
         $n = $request->user()->notifications()->where('id', $id)->firstOrFail();
         $n->markAsRead();
+
         return ['message' => 'ok'];
     }
 }

@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\ActivityLog;
 use App\Models\Loan;
 use App\Models\Payment;
+use App\Models\PromiseToPay;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -58,7 +60,12 @@ class PaymentService
 
         $payment = DB::transaction(function () use ($loan, $data, $collectorId) {
             $amount = (float) $data['amount'];
-            $allocation = $this->preview($loan->fresh(), $amount);
+            $loan = Loan::query()
+                ->whereKey($loan->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+            abort_unless(in_array($loan->status, ['active', 'overdue', 'written_off']), 422, 'Payments can only be posted to active, overdue, or written-off loans.');
+            $allocation = $this->preview($loan, $amount);
 
             $payment = Payment::create([
                 'organization_id' => $loan->organization_id,
@@ -85,7 +92,7 @@ class PaymentService
             ]);
 
             // Apply to open installments oldest-first.
-            $toApply = $amount;
+            $toApply = $allocation['interest'] + $allocation['principal'];
             foreach (
                 $loan->schedules()
                     ->whereColumn('amount_paid', '<', 'amount_due')
@@ -93,7 +100,9 @@ class PaymentService
                     ->lockForUpdate()
                     ->get() as $schedule
             ) {
-                if ($toApply <= 0) break;
+                if ($toApply <= 0) {
+                    break;
+                }
                 $due = $schedule->amount_due - $schedule->amount_paid;
                 $applied = min($due, $toApply);
                 $schedule->update([
@@ -108,13 +117,18 @@ class PaymentService
                 + $loan->outstanding_penalty;
             if ($totalOutstanding <= 0.005) {
                 $loan->update(['status' => 'settled']);
+                $totalOutstanding = 0;
             }
+
+            $payment->update([
+                'remaining_balance' => round(max(0, $totalOutstanding), 2),
+            ]);
 
             app(AccountingPoster::class)->postPayment($payment, $loan->fresh(), $collectorId);
 
             // A payment on or before the promised date keeps the promise.
-            $paidDate = \Carbon\Carbon::parse($payment->paid_at)->toDateString();
-            \App\Models\PromiseToPay::where('loan_id', $loan->id)
+            $paidDate = Carbon::parse($payment->paid_at)->toDateString();
+            PromiseToPay::where('loan_id', $loan->id)
                 ->where('status', 'open')
                 ->whereDate('promised_date', '>=', $paidDate)
                 ->update(['status' => 'kept', 'resolved_at' => now()]);
@@ -127,24 +141,39 @@ class PaymentService
             return $payment->fresh(['loan', 'borrower']);
         });
 
-        $settled = $payment->loan?->status === 'settled';
         app(OpsNotifier::class)->notifyOrg(
             $payment->organization_id,
-            $settled ? 'loan_settled' : 'payment_posted',
-            $settled ? 'Loan settled' : 'Payment posted',
+            'payment_posted',
+            'Payment posted',
             sprintf(
-                'Payment %s of ₱%s received for loan %s (%s)%s.',
+                'Payment %s of ₱%s received for loan %s (%s).',
                 $payment->receipt_no,
                 number_format((float) $payment->amount, 2),
                 $payment->loan?->loan_no ?? "#{$payment->loan_id}",
                 $payment->borrower
                     ? trim("{$payment->borrower->first_name} {$payment->borrower->last_name}")
                     : 'borrower',
-                $settled ? ' — loan fully settled' : '',
             ),
             loanId: $payment->loan_id,
             paymentId: $payment->id,
         );
+
+        if ($payment->loan?->status === 'settled') {
+            app(OpsNotifier::class)->notifyOrg(
+                $payment->organization_id,
+                'loan_settled',
+                'Loan settled',
+                sprintf(
+                    'Loan %s (%s) is fully settled.',
+                    $payment->loan->loan_no,
+                    $payment->borrower
+                        ? trim("{$payment->borrower->first_name} {$payment->borrower->last_name}")
+                        : 'borrower',
+                ),
+                loanId: $payment->loan_id,
+                paymentId: $payment->id,
+            );
+        }
 
         return $payment;
     }
@@ -167,7 +196,9 @@ class PaymentService
             ]);
 
             // Roll back applied installments newest-first.
-            $toRollBack = $payment->amount;
+            $toRollBack = $payment->remaining_balance === null
+                ? (float) $payment->amount
+                : (float) $payment->interest_paid + (float) $payment->principal_paid;
             foreach (
                 $loan->schedules()
                     ->where('amount_paid', '>', 0)
@@ -175,11 +206,14 @@ class PaymentService
                     ->lockForUpdate()
                     ->get() as $schedule
             ) {
-                if ($toRollBack <= 0) break;
+                if ($toRollBack <= 0) {
+                    break;
+                }
                 $rollback = min((float) $schedule->amount_paid, $toRollBack);
+                $amountPaid = round($schedule->amount_paid - $rollback, 2);
                 $schedule->update([
-                    'amount_paid' => round($schedule->amount_paid - $rollback, 2),
-                    'status' => 'partial',
+                    'amount_paid' => $amountPaid,
+                    'status' => $amountPaid <= 0.005 ? 'pending' : 'partial',
                 ]);
                 $toRollBack -= $rollback;
             }
@@ -222,6 +256,7 @@ class PaymentService
         $seq = Payment::withoutGlobalScopes()
             ->whereYear('created_at', now()->year)
             ->count() + 1;
+
         return sprintf('RCPT-%s-%06d', $year, $seq);
     }
 }

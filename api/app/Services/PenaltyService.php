@@ -53,6 +53,7 @@ class PenaltyService
             });
 
         $stats['amount'] = round($stats['amount'], 2);
+
         return $stats;
     }
 
@@ -151,7 +152,7 @@ class PenaltyService
             return [0, 0.0];
         }
 
-        // Cap: total penalty never exceeds cap_percent of the principal.
+        // A zero cap is the explicit no-cap setting.
         if ($settings['cap_percent'] > 0) {
             $cap = round((float) $loan->principal * ($settings['cap_percent'] / 100), 2);
             $headroom = round($cap - (float) $loan->outstanding_penalty, 2);

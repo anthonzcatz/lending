@@ -79,16 +79,22 @@ class _NotificationTile extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final (icon, color) = switch (notification.type.toLowerCase()) {
-      'warning' => (
+      'warning' || 'due_reminder' => (
           Icons.warning_amber_outlined,
           AppColors.warningAccentFor(scheme.brightness),
         ),
-      'danger' || 'error' || 'alert' => (
+      'danger' || 'error' || 'alert' || 'overdue_alert' || 'payment_reversed' => (
           Icons.error_outline,
           AppColors.dangerAccentFor(scheme.brightness),
         ),
-      'success' => (Icons.check_circle_outline, AppColors.success),
-      _ => (Icons.info_outline, AppColors.info),
+      'success' || 'payment_posted' || 'loan_approved' || 'loan_settled' => (
+          Icons.check_circle_outline,
+          AppColors.successAccentFor(scheme.brightness),
+        ),
+      _ => (
+          Icons.info_outline,
+          AppColors.infoAccentFor(scheme.brightness),
+        ),
     };
     final unread = !notification.read;
 

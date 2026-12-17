@@ -305,7 +305,7 @@ class PenaltyConfigurationPage extends ConfigPage {
             ConfigField(
               key: 'cap_percent',
               label: 'Penalty cap (% of principal)',
-              hint: 'e.g. 25',
+              hint: 'e.g. 25; use 0 for no cap',
               isNumeric: true,
             ),
             ConfigField(

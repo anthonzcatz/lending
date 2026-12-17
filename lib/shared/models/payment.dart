@@ -9,6 +9,8 @@ class Payment {
     this.principalPaid = 0,
     this.interestPaid = 0,
     this.penaltyPaid = 0,
+    this.excessAmount = 0,
+    this.remainingBalance,
     this.method = 'cash',
     this.status = 'posted',
     this.collectedBy = '',
@@ -26,6 +28,8 @@ class Payment {
         principalPaid: (json['principal_paid'] as num?)?.toDouble() ?? 0,
         interestPaid: (json['interest_paid'] as num?)?.toDouble() ?? 0,
         penaltyPaid: (json['penalty_paid'] as num?)?.toDouble() ?? 0,
+        excessAmount: (json['excess_amount'] as num?)?.toDouble() ?? 0,
+        remainingBalance: (json['remaining_balance'] as num?)?.toDouble(),
         method: json['method'] as String? ?? 'cash',
         status: json['status'] as String? ?? 'posted',
         collectedBy: json['collected_by_name'] as String? ?? '',
@@ -43,6 +47,8 @@ class Payment {
   final double principalPaid;
   final double interestPaid;
   final double penaltyPaid;
+  final double excessAmount;
+  final double? remainingBalance;
   final String method;
   final String status;
   final String collectedBy;

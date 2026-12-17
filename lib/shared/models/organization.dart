@@ -40,25 +40,31 @@ class AppNotification {
     required this.title,
     this.body = '',
     this.type = 'info',
+    this.loanId,
+    this.paymentId,
     this.read = false,
     this.createdAt,
   });
 
   factory AppNotification.fromJson(Map<String, dynamic> json) =>
       AppNotification(
-        id: (json['id'] as num?)?.toInt() ?? 0,
+        id: json['id']?.toString() ?? '',
         title: json['title'] as String? ?? '',
         body: json['body'] as String? ?? '',
         type: json['type'] as String? ?? 'info',
+        loanId: (json['loan_id'] as num?)?.toInt(),
+        paymentId: (json['payment_id'] as num?)?.toInt(),
         read: json['read_at'] != null || (json['read'] as bool? ?? false),
         createdAt: DateTime.tryParse(json['created_at'] as String? ?? '')
             ?.toLocal(),
       );
 
-  final int id;
+  final String id;
   final String title;
   final String body;
   final String type;
+  final int? loanId;
+  final int? paymentId;
   final bool read;
   final DateTime? createdAt;
 }

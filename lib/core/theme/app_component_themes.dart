@@ -191,11 +191,12 @@ abstract final class AppComponentThemes {
     return ChipThemeData(
       backgroundColor: scheme.surfaceContainerHighest,
       selectedColor: scheme.primaryContainer,
-      labelStyle: const TextStyle(
+      labelStyle: TextStyle(
         fontFamily: AppTypography.fontFamily,
         fontFamilyFallback: AppTypography.fontFallback,
         fontSize: 13,
         fontWeight: FontWeight.w500,
+        color: scheme.onSurfaceVariant,
       ),
       side: BorderSide(color: scheme.outlineVariant),
       shape: const RoundedRectangleBorder(borderRadius: AppRadius.chipRadius),

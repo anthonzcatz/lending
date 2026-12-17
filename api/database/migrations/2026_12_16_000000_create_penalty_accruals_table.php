@@ -16,7 +16,11 @@ return new class extends Migration
         });
 
         // Backfill existing loans from their product.
-        DB::statement('UPDATE loans l JOIN loan_products p ON p.id = l.loan_product_id SET l.penalty_rate = p.penalty_rate');
+        DB::table('loans')->update([
+            'penalty_rate' => DB::raw(
+                'COALESCE((SELECT loan_products.penalty_rate FROM loan_products WHERE loan_products.id = loans.loan_product_id), 0)',
+            ),
+        ]);
 
         Schema::create('penalty_accruals', function (Blueprint $table) {
             $table->id();

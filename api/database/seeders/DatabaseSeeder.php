@@ -9,19 +9,21 @@ use App\Models\Branch;
 use App\Models\CapitalTransaction;
 use App\Models\Expense;
 use App\Models\Investor;
-use App\Models\JournalEntry;
 use App\Models\Loan;
 use App\Models\LoanProduct;
 use App\Models\LoanSchedule;
 use App\Models\Organization;
-use App\Models\Payment;
 use App\Models\ProfitDistribution;
+use App\Models\PromiseToPay;
 use App\Models\User;
+use App\Services\AccountingPoster;
 use App\Services\PaymentService;
+use App\Services\WriteOffService;
 use Carbon\Carbon;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 /**
  * Demo organization with realistic ₱ lending data so every screen
@@ -92,7 +94,7 @@ class DatabaseSeeder extends Seeder
         ])->map(fn ($p) => LoanProduct::create([
             'organization_id' => $org->id,
             ...$p,
-            'description' => $p['name'] . ' for qualified borrowers.',
+            'description' => $p['name'].' for qualified borrowers.',
         ]));
 
         // ── Borrowers ────────────────────────────────────────────────
@@ -111,8 +113,8 @@ class DatabaseSeeder extends Seeder
                 'first_name' => $n[0],
                 'middle_name' => fake('en_US')->lastName(),
                 'last_name' => $n[1],
-                'phone' => '09' . fake()->numerify('#########'),
-                'email' => strtolower("{$n[0]}.{$n[1]}") . '@example.com',
+                'phone' => '09'.fake()->numerify('#########'),
+                'email' => strtolower("{$n[0]}.{$n[1]}").'@example.com',
                 'address' => fake('en_PH')->address() ?? 'Metro Manila',
                 'status' => 'active',
             ]);
@@ -124,7 +126,7 @@ class DatabaseSeeder extends Seeder
             ['1010', 'Bank — BDO', 'asset', 120000],
             ['1100', 'Loans receivable', 'asset', 0],
             ['1200', 'Interest receivable', 'asset', 0],
-            ['2000', 'Investor capital', 'equity', 0],  # funded by contribution journal entries
+            ['2000', 'Investor capital', 'equity', 0],  // funded by contribution journal entries
             ['3000', 'Retained earnings', 'equity', 0],
             ['4000', 'Interest income', 'income', 0],
             ['2100', 'Customer overpayments', 'liability', 0],
@@ -139,7 +141,6 @@ class DatabaseSeeder extends Seeder
 
         $cashAccount = $accounts->firstWhere('code', '1000');
         $expenseAccount = $accounts->firstWhere('code', '5000');
-
 
         // ── Loans: mix of active, settled, pending, overdue ─────────
         $loanSeq = 0;
@@ -175,12 +176,13 @@ class DatabaseSeeder extends Seeder
             if (in_array($status, ['active', 'settled', 'overdue'])) {
                 app(LoanSchedule::class);
                 $this->seedSchedule($loan, $createdAt, $status === 'settled');
-                $poster = app(\App\Services\AccountingPoster::class);
+                $poster = app(AccountingPoster::class);
                 $poster->postDisbursement($loan, $admin->id);
                 if ($status === 'settled') {
                     $poster->postLegacySettlement($loan, $admin->id);
                 }
             }
+
             return $loan;
         };
 
@@ -225,7 +227,7 @@ class DatabaseSeeder extends Seeder
         // blacklist automation, and audit fields are consistent.
         $woBorrower = $borrowers[12];
         $woLoan = $makeLoan($woBorrower, $products[2], 30000, 6, 'overdue', now()->subMonths(10));
-        app(\App\Services\WriteOffService::class)->writeOff(
+        app(WriteOffService::class)->writeOff(
             $woLoan->fresh(),
             'Borrower unreachable for 4+ months; skip tracing unsuccessful.',
             $manager->id,
@@ -234,7 +236,7 @@ class DatabaseSeeder extends Seeder
         // ── Promise-to-pay demo records ────────────────────────────
         $overdueLoans = Loan::where('status', 'overdue')->take(2)->get();
         if ($overdueLoans->isNotEmpty()) {
-            \App\Models\PromiseToPay::create([
+            PromiseToPay::create([
                 'organization_id' => $org->id,
                 'loan_id' => $overdueLoans[0]->id,
                 'borrower_id' => $overdueLoans[0]->borrower_id,
@@ -246,7 +248,7 @@ class DatabaseSeeder extends Seeder
             ]);
         }
         if ($overdueLoans->count() > 1) {
-            \App\Models\PromiseToPay::create([
+            PromiseToPay::create([
                 'organization_id' => $org->id,
                 'loan_id' => $overdueLoans[1]->id,
                 'borrower_id' => $overdueLoans[1]->borrower_id,
@@ -271,7 +273,7 @@ class DatabaseSeeder extends Seeder
                 'organization_id' => $org->id,
                 'name' => $d[0],
                 'email' => $d[2],
-                'phone' => '09' . fake()->numerify('#########'),
+                'phone' => '09'.fake()->numerify('#########'),
                 'status' => 'active',
                 'total_capital' => $d[1],
                 'share_percent' => round($d[1] / $totalCapital * 100, 2),
@@ -286,8 +288,9 @@ class DatabaseSeeder extends Seeder
                 'transacted_at' => now()->subMonths(10),
                 'recorded_by' => $admin->id,
             ]);
-            app(\App\Services\AccountingPoster::class)
+            app(AccountingPoster::class)
                 ->postCapitalTransaction($tx, $inv, $admin->id);
+
             return $inv;
         });
 
@@ -305,7 +308,7 @@ class DatabaseSeeder extends Seeder
                     'status' => 'distributed',
                     'distributed_at' => now()->subMonths(2 - $idx)->endOfMonth(),
                 ]);
-                app(\App\Services\AccountingPoster::class)
+                app(AccountingPoster::class)
                     ->postProfitDistribution($distribution, $inv, $admin->id);
                 $inv->increment('profit_earned', $amount);
             }
@@ -331,7 +334,7 @@ class DatabaseSeeder extends Seeder
                 'date' => now()->subDays(rand(2, 28)),
                 'recorded_by' => $manager->id,
             ]);
-            app(\App\Services\AccountingPoster::class)->postExpense($expense, $manager->id);
+            app(AccountingPoster::class)->postExpense($expense, $manager->id);
         }
 
         // ── Bank accounts ────────────────────────────────────────────
@@ -356,7 +359,7 @@ class DatabaseSeeder extends Seeder
         DB::table('settings')->insert([
             ['organization_id' => $org->id, 'section' => 'loan', 'values' => json_encode(['default_term_months' => 12, 'max_principal' => 500000, 'min_principal' => 3000]), 'created_at' => now(), 'updated_at' => now()],
             ['organization_id' => $org->id, 'section' => 'interest', 'values' => json_encode(['default_rate' => 30, 'computation_method' => 'flat']), 'created_at' => now(), 'updated_at' => now()],
-            ['organization_id' => $org->id, 'section' => 'penalty', 'values' => json_encode(['daily_rate' => 0.1, 'grace_days' => 3, 'cap_percent' => 20]), 'created_at' => now(), 'updated_at' => now()],
+            ['organization_id' => $org->id, 'section' => 'penalty', 'values' => json_encode(['daily_rate' => 0.1, 'grace_days' => 3, 'cap_percent' => 25, 'basis' => 'installment']), 'created_at' => now(), 'updated_at' => now()],
             ['organization_id' => $org->id, 'section' => 'discount', 'values' => json_encode(['early_settlement_percent' => 5, 'max_discount' => 10000]), 'created_at' => now(), 'updated_at' => now()],
             ['organization_id' => $org->id, 'section' => 'subscription', 'values' => json_encode(['plan' => 'Growth', 'status' => 'active', 'renews_at' => now()->addMonths(3)->toDateString(), 'seats_total' => 15]), 'created_at' => now(), 'updated_at' => now()],
         ]);
@@ -364,7 +367,7 @@ class DatabaseSeeder extends Seeder
         // ── Sample notifications ─────────────────────────────────────
         DB::table('notifications')->insert([
             [
-                'id' => (string) \Illuminate\Support\Str::uuid(),
+                'id' => (string) Str::uuid(),
                 'type' => 'App\\Notifications\\SystemNotice',
                 'notifiable_type' => User::class,
                 'notifiable_id' => $admin->id,
@@ -374,7 +377,7 @@ class DatabaseSeeder extends Seeder
                 'updated_at' => now(),
             ],
             [
-                'id' => (string) \Illuminate\Support\Str::uuid(),
+                'id' => (string) Str::uuid(),
                 'type' => 'App\\Notifications\\SystemNotice',
                 'notifiable_type' => User::class,
                 'notifiable_id' => $admin->id,

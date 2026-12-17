@@ -13,7 +13,7 @@ class Payment extends Model
     protected $fillable = [
         'organization_id', 'branch_id', 'loan_id', 'borrower_id',
         'receipt_no', 'amount', 'principal_paid', 'interest_paid',
-        'penalty_paid', 'excess_amount', 'method', 'status', 'paid_at',
+        'penalty_paid', 'excess_amount', 'remaining_balance', 'method', 'status', 'paid_at',
         'collected_by', 'notes', 'reversal_reason', 'reversed_at',
     ];
 
@@ -29,6 +29,7 @@ class Payment extends Model
             'interest_paid' => 'float',
             'penalty_paid' => 'float',
             'excess_amount' => 'float',
+            'remaining_balance' => 'float',
         ];
     }
 
@@ -50,6 +51,7 @@ class Payment extends Model
     public function getBorrowerNameAttribute(): string
     {
         $b = $this->borrower;
+
         return $b ? trim("{$b->first_name} {$b->last_name}") : '';
     }
 

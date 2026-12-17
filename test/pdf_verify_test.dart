@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,17 +36,20 @@ void main() {
       loanNo: 'LN-2026-000005',
       borrowerName: 'Maria Santos',
       receiptNo: 'RCPT-2026-000012',
-      amount: 2500.50,
+      amount: 2600.50,
       penaltyPaid: 100.0,
       interestPaid: 400.50,
       principalPaid: 2000.0,
+      excessAmount: 100,
+      remainingBalance: 12345.67,
       method: 'cash',
       collectedBy: 'Juan Collector',
       paidAt: DateTime(2026, 12, 17, 14, 30),
     );
 
     final receiptBytes = await buildReceiptPdf(payment, branding: branding);
-    File(Directory.systemTemp.path + '/verify_receipt.pdf').writeAsBytesSync(receiptBytes);
+    File('${Directory.systemTemp.path}/verify_receipt.pdf')
+        .writeAsBytesSync(receiptBytes);
 
     final reportBytes = await buildReportPdf(
       branding: branding,
@@ -83,7 +85,8 @@ void main() {
         return value.toString();
       },
     );
-    File(Directory.systemTemp.path + '/verify_report.pdf').writeAsBytesSync(reportBytes);
+    File('${Directory.systemTemp.path}/verify_report.pdf')
+        .writeAsBytesSync(reportBytes);
 
     expect(receiptBytes.length, greaterThan(1000));
     expect(reportBytes.length, greaterThan(1000));

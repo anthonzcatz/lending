@@ -1,20 +1,24 @@
 # Deployment Guide — Hostinger Shared Hosting
 
 Step-by-step procedure for shipping the Laravel API to a Hostinger
-shared plan at `api.jdco.online`.
+shared plan at `lending-api.techfuxion.online`.
 
 > **Ready-made upload package**: `dist/` contains pre-built
 > `lending_api.zip`, `public_html.zip`, `lending_seed.sql` and
 > `DEPLOY_STEPS.md` (click-by-click hPanel instructions). Follow that
 > file for the actual upload; this document is the reference for how
 > the package is structured and how to rebuild it.
+>
+> **Security hold:** the current production lockfile still has Composer
+> audit advisories in runtime dependencies (including Guzzle/Symfony).
+> Do not upload the current bundle until those dependencies are updated,
+> `composer audit --no-dev` is clean, and the archive is rebuilt.
 
 ## 1. Prepare the API build locally
 
 ```bat
 cd C:\app\LENDING\api
 composer install --no-dev --optimize-autoloader
-php -d auto_prepend_file= artisan config:cache
 ```
 
 Notes:
@@ -22,10 +26,11 @@ Notes:
   (see HOSTING_REQUIREMENTS.md → Local dev caveat).
 - Laravel Boost (`laravel/boost`) is a dev-only package — `--no-dev`
   keeps it out of the production bundle.
-- `php artisan config:cache` bakes config into
-  `bootstrap/cache/config.php`. Upload AFTER running it, and set every
-  production value in the server `.env` first or cache again on the
-  server (if you have SSH).
+- Do not include `.env` or `bootstrap/cache/config.php` in the upload
+  archive. Preserve the server `.env`; after changing it, remove any stale
+  config cache or rebuild it on the server using production values.
+- Upload only `dist/lending_api.zip`, not the local `dist/lending_api/`
+  staging directory.
 
 ## 2. Directory layout on the server
 
@@ -33,12 +38,12 @@ Upload the Laravel app OUTSIDE the web root, and only `public/`
 contents into the subdomain docroot:
 
 ```
-/home/u000000000/
-├── lending_api/            ← whole project except public/  (FTP/SFTP upload)
+/home/u843921121/domains/lending-api.techfuxion.online/
+├── lending_api/            ← Laravel app (outside the webroot)
 │   ├── app/ bootstrap/ config/ database/ routes/ storage/ vendor/
 │   ├── artisan
 │   └── .env                ← production env (see §4)
-└── domains/api.jdco.online/public_html/
+└── public_html/
     ├── index.php           ← from api/public/index.php (edited, §3)
     ├── .htaccess           ← from api/public/.htaccess
     ├── favicon.ico  robots.txt
@@ -50,8 +55,8 @@ contents into the subdomain docroot:
 In the docroot copy of `index.php`, point at the app directory:
 
 ```php
-require __DIR__.'/../../lending_api/vendor/autoload.php';
-$app = require_once __DIR__.'/../../lending_api/bootstrap/app.php';
+require __DIR__.'/../lending_api/vendor/autoload.php';
+$app = require_once __DIR__.'/../lending_api/bootstrap/app.php';
 ```
 
 (Adjust the relative depth to your actual layout.)
@@ -65,14 +70,14 @@ APP_NAME="Lending API"
 APP_ENV=production
 APP_DEBUG=false
 APP_KEY=                    # generate locally: php artisan key:generate --show
-APP_URL=https://api.jdco.online
+APP_URL=https://lending-api.techfuxion.online
 
 DB_CONNECTION=mysql
 DB_HOST=localhost           # Hostinger shared MySQL is 'localhost'
 DB_PORT=3306
-DB_DATABASE=u000000000_lending
-DB_USERNAME=u000000000_lending_user
-DB_PASSWORD=<strong-password>
+DB_DATABASE=u843921121_lending
+DB_USERNAME=u843921121_lendinguname
+DB_PASSWORD=<enter-current-password-from-hPanel>
 
 SESSION_DRIVER=database
 CACHE_STORE=database
@@ -80,8 +85,9 @@ QUEUE_CONNECTION=database
 FILESYSTEM_DISK=local
 ```
 
-Then, on the server (SSH) or via the file manager terminal:
-`php artisan config:cache` to rebuild the cached config.
+Keep the real database password only in hPanel and the server `.env`.
+Never put it in this guide or in the upload archive. If the server has
+`bootstrap/cache/config.php`, update/remove that cache after changing `.env`.
 
 ## 5. Storage + uploads
 
@@ -97,19 +103,20 @@ Then, on the server (SSH) or via the file manager terminal:
 ## 6. Database migration
 
 ```sh
-cd ~/lending_api
+cd ~/domains/lending-api.techfuxion.online/lending_api
 php artisan migrate --force
-php artisan db:seed --force   # demo data only — skip for a clean install
 ```
 
-If no SSH: run migrations once locally against a staging dump, export
-the SQL via phpMyAdmin, and import it into the Hostinger MySQL panel.
+Do not run `db:seed` against an existing production database. The
+`dist/lending_seed.sql` file contains demo data and is only for a new or
+empty database. If there is no SSH, prepare and review migration-only SQL
+against a staging database before importing it.
 
 ## 7. Cron jobs (hPanel → Advanced → Cron Jobs)
 
 ```
-* * * * * php /home/u000000000/lending_api/artisan schedule:run >> /dev/null 2>&1
-*/5 * * * * php /home/u000000000/lending_api/artisan queue:work --stop-when-empty --max-time=240 >> /dev/null 2>&1
+* * * * * php /home/u843921121/domains/lending-api.techfuxion.online/lending_api/artisan schedule:run >> /dev/null 2>&1
+*/5 * * * * php /home/u843921121/domains/lending-api.techfuxion.online/lending_api/artisan queue:work --stop-when-empty --max-time=240 >> /dev/null 2>&1
 ```
 
 ## 8. Pointing the Flutter app
@@ -117,16 +124,12 @@ the SQL via phpMyAdmin, and import it into the Hostinger MySQL panel.
 Rebuild the app with the production API URL:
 
 ```bat
-flutter build apk --release --dart-define=API_BASE_URL=https://api.jdco.online/api/v1
+flutter build apk --release --dart-define=API_BASE_URL=https://lending-api.techfuxion.online/api/v1
 ```
 
 ## 9. Post-deploy smoke tests
 
-```sh
-curl -X POST https://api.jdco.online/api/v1/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"email":"admin@lending.test","password":"password123"}'
-```
-
-Expect a JSON payload with `access_token`. Then check `/auth/me`,
-`/borrowers`, `/analytics/dashboard` with the returned `Bearer` token.
+Send an authenticated `POST` to
+`https://lending-api.techfuxion.online/api/v1/auth/login`, then verify
+`/auth/me`, `/borrowers`, and `/analytics/dashboard` with the returned
+Bearer token. Seeded accounts require a password change on first sign-in.

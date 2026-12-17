@@ -5,13 +5,15 @@ namespace App\Services;
 use App\Models\User;
 use App\Notifications\OpsNotification;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
+use Throwable;
 
 /**
  * Fans operational events out to every user in the organization via
- * the database notification channel. Called from inside service
- * transactions — a rollback discards the notifications together with
- * the business writes, which is the correct consistency semantic.
+ * the database notification channel. Business events call this after
+ * commit so a notification write failure cannot turn a successful
+ * financial operation into a misleading API error.
  */
 class OpsNotifier
 {
@@ -24,27 +26,37 @@ class OpsNotifier
         ?int $paymentId = null,
         array $extra = [],
     ): void {
-        $users = User::withoutGlobalScopes()
-            ->where('organization_id', $organizationId)
-            ->get();
+        try {
+            $users = User::withoutGlobalScopes()
+                ->where('organization_id', $organizationId)
+                ->get();
 
-        if ($users->isEmpty()) {
-            return;
+            if ($users->isEmpty()) {
+                return;
+            }
+
+            Notification::send(
+                $users,
+                new OpsNotification($type, $title, $body, $loanId, $paymentId, $extra),
+            );
+        } catch (Throwable $exception) {
+            Log::error('Operational notification delivery failed.', [
+                'organization_id' => $organizationId,
+                'type' => $type,
+                'exception_class' => $exception::class,
+            ]);
         }
-
-        Notification::send(
-            $users,
-            new OpsNotification($type, $title, $body, $loanId, $paymentId, $extra),
-        );
     }
 
     /**
-     * Dedupe check for cron-generated digests: has an unread
-     * notification of this type already been sent today to this org's
-     * users? Matches against the JSON payload — adequate at this scale.
+     * Check for any matching cron digest, read or unread, sent on date.
      */
-    public function alreadySentToday(string $type, int $organizationId): bool
-    {
+    public function alreadySentToday(
+        string $type,
+        int $organizationId,
+        ?string $date = null,
+    ): bool {
+        $date ??= now()->toDateString();
         $userIds = User::withoutGlobalScopes()
             ->where('organization_id', $organizationId)
             ->pluck('id');
@@ -56,8 +68,8 @@ class OpsNotifier
         return DB::table('notifications')
             ->where('notifiable_type', User::class)
             ->whereIn('notifiable_id', $userIds)
-            ->whereDate('created_at', now()->toDateString())
-            ->where('data', 'like', '%"type":"' . $type . '"%')
+            ->whereJsonContains('data->type', $type)
+            ->whereJsonContains('data->date', $date)
             ->exists();
     }
 }

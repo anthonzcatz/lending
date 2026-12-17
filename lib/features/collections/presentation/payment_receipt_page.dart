@@ -156,6 +156,15 @@ class _Body extends ConsumerWidget {
                   Formatters.peso(payment.interestPaid)),
               _row(context, 'Penalty',
                   Formatters.peso(payment.penaltyPaid)),
+              _row(context, 'Excess / overpayment',
+                  Formatters.peso(payment.excessAmount)),
+              _row(
+                context,
+                'Remaining balance',
+                payment.remainingBalance == null
+                    ? 'Not recorded for this payment'
+                    : Formatters.peso(payment.remainingBalance!),
+              ),
             ],
           ),
         ),
