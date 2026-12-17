@@ -10,6 +10,7 @@ import 'package:lending_app/core/widgets/app_buttons.dart';
 import 'package:lending_app/core/widgets/app_cards.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
+import 'package:lending_app/core/widgets/loan_payment_hero.dart';
 import 'package:lending_app/features/loans/application/loan_providers.dart';
 import 'package:lending_app/shared/models/loan.dart';
 import 'package:lending_app/shared/models/payment.dart';
@@ -59,34 +60,9 @@ class _Body extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // ── Header card ─────────────────────────────────────────────
-        Container(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          decoration: BoxDecoration(
-            color: scheme.surface,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: scheme.outlineVariant),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(loan.loanNo, style: theme.textTheme.headlineSmall),
-                    Text(
-                      [
-                        loan.borrowerName,
-                        if (loan.productName.isNotEmpty) loan.productName,
-                      ].join('  \u00b7  '),
-                      style: theme.textTheme.labelMedium,
-                    ),
-                  ],
-                ),
-              ),
-              AppStatusBadge(status: loan.status),
-            ],
-          ),
+        LoanPaymentHero(
+          loan: loan,
+          scheduleRows: schedule.valueOrNull ?? const <LoanSchedule>[],
         ),
         const SizedBox(height: AppSpacing.lg),
 
@@ -138,8 +114,7 @@ class _Body extends ConsumerWidget {
           label: 'Record payment',
           icon: Icons.add_card_outlined,
           expand: true,
-          onPressed: () =>
-              context.push('${Routes.recordPayment}?loan=${loan.id}'),
+          onPressed: () => context.push(Routes.recordPaymentForLoan(loan.id)),
         ),
         const SizedBox(height: AppSpacing.xxl),
 

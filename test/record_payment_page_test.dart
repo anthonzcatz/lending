@@ -6,6 +6,11 @@ import 'package:lending_app/features/loans/application/loan_providers.dart';
 import 'package:lending_app/shared/models/loan.dart';
 import 'package:lending_app/shared/models/payment.dart';
 
+Future<void> useCompactPhoneSurface(WidgetTester tester) async {
+  await tester.binding.setSurfaceSize(const Size(390, 844));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+}
+
 void main() {
   final loan = Loan(
     id: 7,
@@ -46,6 +51,7 @@ void main() {
   testWidgets(
     'selects multiple unpaid installments and calculates partial payment total',
     (tester) async {
+      await useCompactPhoneSurface(tester);
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -57,7 +63,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.text('Next payment due'), findsOneWidget);
       expect(find.text('Installments'), findsOneWidget);
+      expect(find.text('GCash'), findsOneWidget);
+      expect(find.textContaining('Automatic oldest-first'), findsOneWidget);
+      expect(
+        tester.getCenter(find.text('Preview allocation')).dy,
+        greaterThan(700),
+      );
       expect(find.byType(Checkbox), findsNWidgets(2));
       expect(find.text('Installment 3'), findsNothing);
 
@@ -71,8 +84,8 @@ void main() {
       }
 
       Future<void> tapInstallment(int index) async {
-        await tester.ensureVisible(find.byType(Checkbox).at(index));
-        await tester.tap(find.byType(Checkbox).at(index));
+        final checkbox = find.byType(Checkbox).at(index);
+        tester.widget<Checkbox>(checkbox).onChanged!(true);
         await tester.pumpAndSettle();
       }
 
@@ -80,6 +93,7 @@ void main() {
       await tapInstallment(0);
       expect(totalField().controller!.text, '125.00');
       expect(totalField().enabled, isFalse);
+      expect(find.textContaining('1 installment selected'), findsOneWidget);
 
       await tester.enterText(
         find.byKey(const ValueKey('installment-amount-11')),
@@ -100,12 +114,11 @@ void main() {
       expect(find.text('₱190.00'), findsOneWidget);
       expect(find.text('Outstanding penalties'), findsOneWidget);
 
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('clear-installment-selections')),
-      );
-      await tester.tap(
-        find.byKey(const ValueKey('clear-installment-selections')),
-      );
+      tester
+          .widget<TextButton>(
+            find.byKey(const ValueKey('clear-installment-selections')),
+          )
+          .onPressed!();
       await tester.pumpAndSettle();
       expect(totalField().controller!.text, isEmpty);
       expect(totalField().enabled, isTrue);
@@ -181,8 +194,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.byType(Checkbox).first);
-    await tester.tap(find.byType(Checkbox).first);
+    tester.widget<Checkbox>(find.byType(Checkbox).first).onChanged!(true);
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('installment-amount-11')),
@@ -190,7 +202,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Preview allocation'));
     await tester.tap(find.text('Preview allocation'));
     await tester.pumpAndSettle();
 

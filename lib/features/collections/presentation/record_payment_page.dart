@@ -13,6 +13,7 @@ import 'package:lending_app/core/utils/validators.dart';
 import 'package:lending_app/core/widgets/app_buttons.dart';
 import 'package:lending_app/core/widgets/app_dialogs.dart';
 import 'package:lending_app/core/widgets/app_entity_picker.dart';
+import 'package:lending_app/core/widgets/loan_payment_hero.dart';
 import 'package:lending_app/core/widgets/app_fields.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/schedule_installment_tile.dart';
@@ -369,6 +370,11 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
         : ref.watch(loanScheduleProvider(loanId));
     final scheduleRows = scheduleAsync?.valueOrNull ?? const <LoanSchedule>[];
     final scheme = Theme.of(context).colorScheme;
+    final actionIsPost = _canPost;
+    final actionLoading = actionIsPost ? _posting : _previewing;
+    final VoidCallback? actionHandler = actionIsPost
+        ? (_posting ? null : _post)
+        : (_previewing ? null : _previewAllocation);
 
     return PopScope(
       canPop: !_dirty,
@@ -380,6 +386,14 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
       child: AppPageScaffold(
         title: 'Record payment',
         maxWidth: AppDimensions.formMaxWidth,
+        bottomNavigationBar: _PaymentActionBar(
+          amount: _amount,
+          selectedInstallments: _installmentControllers.length,
+          targeted: _hasTargetedAllocations,
+          canPost: _canPost,
+          loading: actionLoading,
+          onPressed: actionHandler,
+        ),
         child: Form(
           key: _formKey,
           onChanged: () => _dirty = true,
@@ -442,6 +456,10 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
                 },
                 validator: (v) => v == null ? 'Loan is required' : null,
               ),
+              if (_loan != null) ...[
+                const SizedBox(height: AppSpacing.lg),
+                LoanPaymentHero(loan: _loan!, scheduleRows: scheduleRows),
+              ],
               if (loanId != null && scheduleAsync != null) ...[
                 const SizedBox(height: AppSpacing.lg),
                 _InstallmentSelectionCard(
@@ -484,22 +502,12 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
                 ),
               ],
               const SizedBox(height: AppSpacing.lg),
-              AppDropdown<String>(
-                label: 'Payment method',
-                required: true,
+              _PaymentMethodSelector(
                 value: _method,
-                items: [
-                  for (final entry in _methods.entries)
-                    DropdownMenuItem(
-                      value: entry.key,
-                      child: Text(entry.value),
-                    ),
-                ],
-                onChanged: (v) {
-                  if (v != null) {
-                    _dirty = true;
-                    setState(() => _method = v);
-                  }
+                methods: _methods,
+                onChanged: (value) {
+                  _dirty = true;
+                  setState(() => _method = value);
                 },
               ),
               const SizedBox(height: AppSpacing.lg),
@@ -520,27 +528,231 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
                 maxLines: 2,
                 textCapitalization: TextCapitalization.sentences,
               ),
-              const SizedBox(height: AppSpacing.xxl),
-              AppSecondaryButton(
-                label: 'Preview allocation',
-                icon: Icons.calculate_outlined,
-                loading: _previewing,
-                expand: true,
-                onPressed: _previewing ? null : _previewAllocation,
-              ),
               if (_preview != null && _canPost) ...[
                 const SizedBox(height: AppSpacing.lg),
                 _AllocationCard(preview: _preview!),
               ],
-              const SizedBox(height: AppSpacing.xxl),
-              AppPrimaryButton(
-                label: 'Post payment',
-                icon: Icons.check_circle_outline,
-                loading: _posting,
-                expand: true,
-                onPressed: _canPost && !_posting ? _post : null,
-              ),
               const SizedBox(height: AppSpacing.xl),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PaymentActionBar extends StatelessWidget {
+  const _PaymentActionBar({
+    required this.amount,
+    required this.selectedInstallments,
+    required this.targeted,
+    required this.canPost,
+    required this.loading,
+    required this.onPressed,
+  });
+
+  final double? amount;
+  final int selectedInstallments;
+  final bool targeted;
+  final bool canPost;
+  final bool loading;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final hasAmount = amount != null && amount! > 0;
+    final modeLabel = targeted
+        ? '$selectedInstallments installment${selectedInstallments == 1 ? '' : 's'} selected'
+        : 'Automatic oldest-first allocation';
+    final stateLabel = canPost
+        ? 'allocation reviewed'
+        : 'review allocation before posting';
+
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        border: Border(top: BorderSide(color: scheme.outlineVariant)),
+        boxShadow: [
+          BoxShadow(
+            color: scheme.shadow.withValues(alpha: 0.08),
+            blurRadius: 16,
+            offset: const Offset(0, -4),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.pagePadding,
+        AppSpacing.md,
+        AppSpacing.pagePadding,
+        AppSpacing.md,
+      ),
+      child: Align(
+        alignment: Alignment.topCenter,
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: AppDimensions.formMaxWidth,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Total payment',
+                          style: theme.textTheme.labelMedium,
+                        ),
+                        const SizedBox(height: AppSpacing.xxs),
+                        Text(
+                          hasAmount
+                              ? Formatters.peso(amount)
+                              : 'Enter an amount',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    canPost
+                        ? Icons.check_circle_outline
+                        : Icons.playlist_add_check_circle_outlined,
+                    color: canPost ? scheme.primary : scheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                '$modeLabel · $stateLabel',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              AppPrimaryButton(
+                label: canPost ? 'Post payment' : 'Preview allocation',
+                icon: canPost
+                    ? Icons.check_circle_outline
+                    : Icons.calculate_outlined,
+                loading: loading,
+                expand: true,
+                onPressed: onPressed,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PaymentMethodSelector extends StatelessWidget {
+  const _PaymentMethodSelector({
+    required this.value,
+    required this.methods,
+    required this.onChanged,
+  });
+
+  final String value;
+  final Map<String, String> methods;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Payment method', style: theme.textTheme.labelLarge),
+        const SizedBox(height: AppSpacing.sm),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            for (final entry in methods.entries)
+              _PaymentMethodChip(
+                method: entry.key,
+                label: entry.value,
+                selected: entry.key == value,
+                onTap: () => onChanged(entry.key),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _PaymentMethodChip extends StatelessWidget {
+  const _PaymentMethodChip({
+    required this.method,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String method;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  IconData get _icon => switch (method) {
+    'cash' => Icons.payments_outlined,
+    'gcash' => Icons.smartphone_outlined,
+    'bank_transfer' => Icons.account_balance_outlined,
+    'qrph' => Icons.qr_code_2_outlined,
+    'check' => Icons.receipt_long_outlined,
+    _ => Icons.account_balance_wallet_outlined,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final foreground = selected
+        ? scheme.onPrimaryContainer
+        : scheme.onSurfaceVariant;
+
+    return Material(
+      color: selected ? scheme.primaryContainer : scheme.surface,
+      shape: StadiumBorder(
+        side: BorderSide(
+          color: selected ? scheme.primary : scheme.outlineVariant,
+          width: selected ? 1.4 : 1,
+        ),
+      ),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.sm,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(_icon, size: 18, color: foreground),
+              const SizedBox(width: AppSpacing.xs),
+              Text(
+                label,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: foreground,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ),
+              ),
             ],
           ),
         ),

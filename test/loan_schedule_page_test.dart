@@ -9,6 +9,8 @@ void main() {
   testWidgets(
     'shows pending, paid, and all tabs and accepts a partial installment amount',
     (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       final rows = [
         LoanSchedule(
           id: 1,
@@ -51,6 +53,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.text('Repayment progress'), findsOneWidget);
+      expect(find.text('1/3 paid'), findsOneWidget);
       expect(find.text('Pending (2)'), findsOneWidget);
       expect(find.text('Paid (1)'), findsOneWidget);
       expect(find.text('All (3)'), findsOneWidget);

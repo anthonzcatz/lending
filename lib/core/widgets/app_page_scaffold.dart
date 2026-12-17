@@ -14,6 +14,7 @@ class AppPageScaffold extends StatelessWidget {
     this.actions,
     this.onRefresh,
     this.floatingAction,
+    this.bottomNavigationBar,
     this.scrollable = true,
     this.padding = const EdgeInsets.all(AppSpacing.pagePadding),
     this.maxWidth = AppDimensions.wideContentMaxWidth,
@@ -25,6 +26,7 @@ class AppPageScaffold extends StatelessWidget {
   final List<Widget>? actions;
   final Future<void> Function()? onRefresh;
   final Widget? floatingAction;
+  final Widget? bottomNavigationBar;
   final bool scrollable;
   final EdgeInsets padding;
   final double maxWidth;
@@ -64,6 +66,7 @@ class AppPageScaffold extends StatelessWidget {
       ),
       body: SafeArea(child: body),
       floatingActionButton: floatingAction,
+      bottomNavigationBar: bottomNavigationBar,
     );
   }
 }

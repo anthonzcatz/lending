@@ -67,6 +67,193 @@ class LoanSchedulePage extends ConsumerWidget {
   }
 }
 
+class _ScheduleOverviewCard extends StatelessWidget {
+  const _ScheduleOverviewCard({
+    required this.rows,
+    required this.paidCount,
+    required this.totalDue,
+    required this.totalPaid,
+    required this.totalBalance,
+  });
+
+  final List<LoanSchedule> rows;
+  final int paidCount;
+  final double totalDue;
+  final double totalPaid;
+  final double totalBalance;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final pendingRows = rows.where((row) => row.balance > 0.005).toList()
+      ..sort((a, b) => a.installmentNo.compareTo(b.installmentNo));
+    final nextRow = pendingRows.isEmpty ? null : pendingRows.first;
+    final progress = totalDue <= 0
+        ? 0.0
+        : (totalPaid / totalDue).clamp(0.0, 1.0).toDouble();
+
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.xl),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: scheme.outlineVariant),
+        boxShadow: [
+          BoxShadow(
+            color: scheme.shadow.withValues(alpha: 0.06),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Repayment progress',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: AppSpacing.xs,
+                ),
+                decoration: BoxDecoration(
+                  color: scheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '$paidCount/${rows.length} paid',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: scheme.onPrimaryContainer,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Text('Remaining balance', style: theme.textTheme.labelMedium),
+          const SizedBox(height: AppSpacing.xxs),
+          SizedBox(
+            width: double.infinity,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                Formatters.peso(totalBalance),
+                style: theme.textTheme.displaySmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.5,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 8,
+              backgroundColor: scheme.surfaceContainerHighest,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            '${(progress * 100).round()}% of the scheduled amount has been paid',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Container(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _overviewMetric(
+                    context,
+                    'Total paid',
+                    Formatters.peso(totalPaid),
+                  ),
+                ),
+                Container(width: 1, height: 40, color: scheme.outlineVariant),
+                Expanded(
+                  child: _overviewMetric(
+                    context,
+                    'Scheduled',
+                    Formatters.peso(totalDue),
+                    center: true,
+                  ),
+                ),
+                Container(width: 1, height: 40, color: scheme.outlineVariant),
+                Expanded(
+                  child: _overviewMetric(
+                    context,
+                    'Next due',
+                    nextRow == null ? 'None' : Formatters.date(nextRow.dueDate),
+                    alignEnd: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _overviewMetric(
+    BuildContext context,
+    String label,
+    String value, {
+    bool center = false,
+    bool alignEnd = false,
+  }) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final alignment = center
+        ? CrossAxisAlignment.center
+        : alignEnd
+        ? CrossAxisAlignment.end
+        : CrossAxisAlignment.start;
+
+    return Column(
+      crossAxisAlignment: alignment,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xxs),
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _ScheduleBody extends StatefulWidget {
   const _ScheduleBody({
     required this.loanId,
@@ -252,43 +439,12 @@ class _ScheduleBodyState extends State<_ScheduleBody>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.lg),
-                decoration: BoxDecoration(
-                  color: scheme.surface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: scheme.outlineVariant),
-                ),
-                child: Column(
-                  children: [
-                    _summaryRow(
-                      context,
-                      'Installments',
-                      '${widget.rows.length}',
-                    ),
-                    _summaryRow(
-                      context,
-                      'Paid installments',
-                      '${paidRows.length} of ${widget.rows.length}',
-                    ),
-                    _summaryRow(
-                      context,
-                      'Total due',
-                      Formatters.peso(totalDue),
-                    ),
-                    _summaryRow(
-                      context,
-                      'Total paid',
-                      Formatters.peso(totalPaid),
-                    ),
-                    _summaryRow(
-                      context,
-                      'Remaining balance',
-                      Formatters.peso(totalBalance),
-                      emphasize: true,
-                    ),
-                  ],
-                ),
+              _ScheduleOverviewCard(
+                rows: widget.rows,
+                paidCount: paidRows.length,
+                totalDue: totalDue,
+                totalPaid: totalPaid,
+                totalBalance: totalBalance,
               ),
               const SizedBox(height: AppSpacing.lg),
               Container(
@@ -472,36 +628,6 @@ class _ScheduleBodyState extends State<_ScheduleBody>
                 : null,
             icon: const Icon(Icons.arrow_forward),
             label: const Text('Continue to payment'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _summaryRow(
-    BuildContext context,
-    String label,
-    String value, {
-    bool emphasize = false,
-  }) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 150,
-            child: Text(label, style: theme.textTheme.labelMedium),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              style: emphasize
-                  ? theme.textTheme.titleMedium
-                  : theme.textTheme.bodyMedium,
-            ),
           ),
         ],
       ),
