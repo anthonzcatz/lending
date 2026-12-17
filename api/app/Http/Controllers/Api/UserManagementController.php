@@ -21,8 +21,18 @@ class UserManagementController extends Controller
             'email' => ['required', 'email', 'max:160', 'unique:users,email'],
             'password' => ['required', 'string', 'min:8'],
             'role' => ['required', 'in:admin,manager,collector,staff'],
-            'branch_id' => ['nullable', 'exists:branches,id'],
+            'branch_id' => [
+                'nullable',
+                Rule::exists('branches', 'id')->where(
+                    fn ($query) => $query->where(
+                        'organization_id',
+                        $request->user()->organization_id,
+                    ),
+                ),
+            ],
         ]);
+
+        $this->abortIfAdminManagementNotAllowed($request, null, $data['role']);
 
         $user = User::create([
             'organization_id' => $request->user()->organization_id,
@@ -52,8 +62,22 @@ class UserManagementController extends Controller
             'name' => ['sometimes', 'string', 'max:120'],
             'email' => ['sometimes', 'email', 'max:160', Rule::unique('users', 'email')->ignore($user->id)],
             'role' => ['sometimes', 'in:admin,manager,collector,staff'],
-            'branch_id' => ['nullable', 'exists:branches,id'],
+            'branch_id' => [
+                'nullable',
+                Rule::exists('branches', 'id')->where(
+                    fn ($query) => $query->where(
+                        'organization_id',
+                        $request->user()->organization_id,
+                    ),
+                ),
+            ],
         ]);
+
+        $this->abortIfAdminManagementNotAllowed(
+            $request,
+            $user,
+            $data['role'] ?? null,
+        );
 
         if (($data['role'] ?? $user->role) !== 'admin' && $user->role === 'admin') {
             $this->abortIfLastAdmin($request, $user, 'demote');
@@ -72,6 +96,8 @@ class UserManagementController extends Controller
     {
         $this->authorize($request);
         $this->abortOtherTenant($request, $user);
+
+        $this->abortIfAdminManagementNotAllowed($request, $user);
 
         $data = $request->validate(['disabled' => ['required', 'boolean']]);
         $disable = (bool) $data['disabled'];
@@ -105,6 +131,8 @@ class UserManagementController extends Controller
     {
         $this->authorize($request);
         $this->abortOtherTenant($request, $user);
+
+        $this->abortIfAdminManagementNotAllowed($request, $user);
 
         $data = $request->validate([
             'password' => ['required', 'string', 'min:8'],
@@ -153,6 +181,22 @@ class UserManagementController extends Controller
                 'role' => ["Cannot {$verb} the only active admin of the organization."],
             ]);
         }
+    }
+
+    private function abortIfAdminManagementNotAllowed(
+        Request $request,
+        ?User $target = null,
+        ?string $role = null,
+    ): void {
+        if ($request->user()->role === 'admin') {
+            return;
+        }
+
+        abort_if(
+            $target?->role === 'admin' || $role === 'admin',
+            403,
+            'Only an admin can create or modify admin users.',
+        );
     }
 
     private function payload(User $u): array

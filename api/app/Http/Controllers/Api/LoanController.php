@@ -23,6 +23,8 @@ class LoanController extends Controller
 
     public function index(Request $request)
     {
+        $this->authorizePermission('loans.view');
+
         $query = Loan::query()->with(['borrower', 'product']);
 
         if ($search = $request->string('search')->trim()->toString()) {
@@ -48,11 +50,15 @@ class LoanController extends Controller
 
     public function show(Loan $loan)
     {
+        $this->authorizePermission('loans.view');
+
         return ['data' => $loan->load(['borrower', 'product', 'schedules'])];
     }
 
     public function store(Request $request)
     {
+        $this->authorizePermission('loans.create');
+
         $data = $request->validate([
             'borrower_id' => ['required', 'exists:borrowers,id'],
             'loan_product_id' => ['required', 'exists:loan_products,id'],
@@ -188,11 +194,15 @@ class LoanController extends Controller
 
     public function schedule(Loan $loan)
     {
+        $this->authorizePermission('loans.view');
+
         return ['data' => $loan->schedules()->orderBy('installment_no')->get()];
     }
 
     public function settle(Request $request, Loan $loan)
     {
+        $this->authorizePermission('loans.settle');
+
         $data = $request->validate([
             'amount' => ['required', 'numeric', 'min:1'],
             'method' => ['nullable', 'string', 'max:24'],
@@ -232,11 +242,15 @@ class LoanController extends Controller
 
     public function promises(Loan $loan)
     {
+        $this->authorizePermission('collections.view');
+
         return ['data' => $loan->promises()->with('creator')->latest()->get()];
     }
 
     public function storePromise(Request $request, Loan $loan)
     {
+        $this->authorizePermission('collections.manage');
+
         $data = $request->validate([
             'promised_date' => ['required', 'date', 'after_or_equal:today'],
             'amount' => ['nullable', 'numeric', 'min:0'],
@@ -264,6 +278,8 @@ class LoanController extends Controller
 
     public function products(Request $request)
     {
+        $this->authorizePermission('loans.view');
+
         return LoanProduct::where('is_active', true)
             ->orderBy('name')
             ->paginate((int) $request->integer('per_page', 50));
@@ -271,6 +287,8 @@ class LoanController extends Controller
 
     public function productDetail(LoanProduct $loanProduct)
     {
+        $this->authorizePermission('loans.view');
+
         return ['data' => $loanProduct];
     }
 

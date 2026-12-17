@@ -9,6 +9,7 @@ use App\Models\BorrowerDocument;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class BorrowerController extends Controller
@@ -58,7 +59,16 @@ class BorrowerController extends Controller
             'email' => ['nullable', 'email', 'max:160'],
             'address' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string'],
-            'branch_id' => ['nullable', 'integer', 'exists:branches,id'],
+            'branch_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('branches', 'id')->where(
+                    fn ($query) => $query->where(
+                        'organization_id',
+                        $request->user()->organization_id,
+                    ),
+                ),
+            ],
         ]);
 
         $data['reference_no'] = $this->nextReferenceNo();

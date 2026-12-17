@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Loan;
 use App\Models\LoanSchedule;
 use App\Models\Payment;
+use App\Models\PromiseToPay;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -21,6 +23,7 @@ class CollectionController extends Controller
         $dueToday = LoanSchedule::whereDate('due_date', $today)
             ->whereColumn('amount_paid', '<', 'amount_due')
             ->join('loans', 'loans.id', '=', 'loan_schedules.loan_id')
+            ->where('loans.organization_id', auth()->user()->organization_id)
             ->where('loans.status', 'active')
             ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(amount_due - amount_paid),0) as amt')
             ->first();
@@ -33,6 +36,7 @@ class CollectionController extends Controller
         $overdue = LoanSchedule::whereDate('due_date', '<', $today)
             ->whereColumn('amount_paid', '<', 'amount_due')
             ->join('loans', 'loans.id', '=', 'loan_schedules.loan_id')
+            ->where('loans.organization_id', auth()->user()->organization_id)
             ->where('loans.status', 'active')
             ->selectRaw('COUNT(DISTINCT loans.id) as cnt, COALESCE(SUM(amount_due - amount_paid),0) as amt')
             ->first();
@@ -44,7 +48,7 @@ class CollectionController extends Controller
             ->orderBy('label')
             ->get()
             ->map(fn ($r) => [
-                'label' => \Carbon\Carbon::parse($r->label)->format('m/d'),
+                'label' => Carbon::parse($r->label)->format('m/d'),
                 'value' => (float) $r->value,
             ]);
 
@@ -74,7 +78,7 @@ class CollectionController extends Controller
      */
     public function promises(Request $request)
     {
-        $query = \App\Models\PromiseToPay::query()->with(['loan', 'borrower', 'creator']);
+        $query = PromiseToPay::query()->with(['loan', 'borrower', 'creator']);
 
         $status = $request->string('status')->trim()->toString() ?: 'open';
         if ($status !== 'all') {
@@ -102,6 +106,7 @@ class CollectionController extends Controller
         $query = LoanSchedule::query()
             ->join('loans', 'loans.id', '=', 'loan_schedules.loan_id')
             ->join('borrowers', 'borrowers.id', '=', 'loans.borrower_id')
+            ->where('loans.organization_id', $request->user()->organization_id)
             ->where('loans.status', 'active')
             ->whereColumn('loan_schedules.amount_paid', '<', 'loan_schedules.amount_due')
             ->select([
@@ -143,6 +148,7 @@ class CollectionController extends Controller
         $query = Loan::query()
             ->join('borrowers', 'borrowers.id', '=', 'loans.borrower_id')
             ->join('loan_schedules', 'loan_schedules.loan_id', '=', 'loans.id')
+            ->where('loans.organization_id', $request->user()->organization_id)
             ->where('loans.status', 'active')
             ->whereDate('loan_schedules.due_date', '<', $today)
             ->whereColumn('loan_schedules.amount_paid', '<', 'loan_schedules.amount_due')

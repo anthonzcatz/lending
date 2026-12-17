@@ -26,6 +26,7 @@ class AccountingController extends Controller
                     ->orWhere('description', 'like', "%{$search}%");
             });
         }
+
         return $query->latest('date')
             ->paginate((int) $request->integer('per_page', 20));
     }
@@ -57,6 +58,7 @@ class AccountingController extends Controller
                 'credit_account_id' => $data['credit_account_id'],
                 'amount' => $data['amount'],
             ]);
+
             return $entry;
         });
 
@@ -69,9 +71,9 @@ class AccountingController extends Controller
     public function ledger(Request $request, Account $account)
     {
         $rows = JournalEntry::where(function ($q) use ($account) {
-                $q->where('debit_account_id', $account->id)
-                    ->orWhere('credit_account_id', $account->id);
-            })
+            $q->where('debit_account_id', $account->id)
+                ->orWhere('credit_account_id', $account->id);
+        })
             ->orderBy('date')->orderBy('id')
             ->paginate((int) $request->integer('per_page', 25));
 
@@ -80,6 +82,7 @@ class AccountingController extends Controller
             $debit = $e->debit_account_id === $account->id ? (float) $e->amount : 0;
             $credit = $e->credit_account_id === $account->id ? (float) $e->amount : 0;
             $running += $debit - $credit;
+
             return [
                 'id' => $e->id,
                 'date' => $e->date->toDateString(),
@@ -181,6 +184,7 @@ class AccountingController extends Controller
     public function reconciliation(Request $request, BankAccount $bankAccount)
     {
         $rows = DB::table('payments')
+            ->where('payments.organization_id', $request->user()->organization_id)
             ->where('payments.method', 'bank_transfer')
             ->where('payments.status', 'posted')
             ->leftJoin('borrowers', 'borrowers.id', '=', 'payments.borrower_id')
@@ -203,6 +207,7 @@ class AccountingController extends Controller
         $count = JournalEntry::withoutGlobalScopes()
             ->where('organization_id', auth()->user()->organization_id)
             ->count() + 1;
+
         return sprintf('JE-%06d', $count);
     }
 }

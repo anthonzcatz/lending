@@ -44,7 +44,7 @@ class User extends Authenticatable
         return [
             'admin' => ['*'],
             'manager' => [
-                'loans.view', 'loans.create', 'loans.approve', 'loans.restructure', 'loans.writeoff', 'audit.view',
+                'loans.view', 'loans.create', 'loans.approve', 'loans.settle', 'loans.restructure', 'loans.writeoff', 'audit.view',
                 'borrowers.view', 'borrowers.create', 'borrowers.edit',
                 'payments.view', 'payments.record', 'payments.reverse',
                 'investors.view', 'investors.manage', 'accounting.view',
@@ -68,6 +68,7 @@ class User extends Authenticatable
             return ['*'];
         }
         $roleMap = static::rolePermissions();
+
         return array_values(array_unique(array_merge(
             $roleMap[$this->role] ?? $roleMap['staff'],
             $custom,

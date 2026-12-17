@@ -14,6 +14,8 @@ class PaymentController extends Controller
 
     public function index(Request $request)
     {
+        $this->authorizePermission($request, 'payments.view');
+
         $query = Payment::query()->with(['loan', 'borrower', 'collector']);
 
         if ($search = $request->string('search')->trim()->toString()) {
@@ -39,13 +41,17 @@ class PaymentController extends Controller
             ->paginate((int) $request->integer('per_page', 20));
     }
 
-    public function show(Payment $payment)
+    public function show(Request $request, Payment $payment)
     {
+        $this->authorizePermission($request, 'payments.view');
+
         return ['data' => $payment->load(['loan', 'borrower', 'collector'])];
     }
 
     public function preview(Request $request)
     {
+        $this->authorizePermission($request, 'payments.view');
+
         $data = $request->validate([
             'loan_id' => ['required', 'exists:loans,id'],
             'amount' => ['required', 'numeric', 'min:0.01'],
@@ -65,6 +71,8 @@ class PaymentController extends Controller
 
     public function store(Request $request)
     {
+        $this->authorizePermission($request, 'payments.record');
+
         $data = $request->validate([
             'loan_id' => ['required', 'exists:loans,id'],
             'amount' => ['required', 'numeric', 'min:0.01'],
@@ -95,5 +103,15 @@ class PaymentController extends Controller
         $data = $request->validate(['reason' => ['required', 'string', 'max:500']]);
 
         return ['data' => $this->payments->reverse($payment, $data['reason'], $user->id)];
+    }
+
+    private function authorizePermission(Request $request, string $permission): void
+    {
+        $perms = $request->user()->resolvedPermissions();
+        abort_unless(
+            in_array('*', $perms) || in_array($permission, $perms),
+            403,
+            'You do not have permission to perform this action.',
+        );
     }
 }
