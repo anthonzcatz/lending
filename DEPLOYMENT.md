@@ -101,15 +101,31 @@ Never put it in this guide or in the upload archive. If the server has
 
 ## 6. Database migration
 
+With SSH:
+
 ```sh
 cd ~/domains/lending-api.techfuxion.online/lending_api
 php artisan migrate --force
 ```
 
+Without SSH, use a temporary one-off hPanel cron job:
+
+1. hPanel → **Advanced → Cron Jobs** → create a custom cron job running
+   every minute temporarily:
+
+   ```sh
+   php /home/u843921121/domains/lending-api.techfuxion.online/lending_api/artisan migrate --force >> /home/u843921121/domains/lending-api.techfuxion.online/lending_api/storage/logs/migration-deploy.log 2>&1
+   ```
+
+2. Wait 2–3 minutes, then open
+   `lending_api/storage/logs/migration-deploy.log` in File Manager and
+   confirm the expected migrations were applied.
+3. Delete only this temporary migration cron job. Keep the scheduler and
+   queue cron jobs from §7.
+
 Do not run `db:seed` against an existing production database. The
 `dist/lending_seed.sql` file contains demo data and is only for a new or
-empty database. If there is no SSH, prepare and review migration-only SQL
-against a staging database before importing it.
+empty database.
 
 ## 7. Cron jobs (hPanel → Advanced → Cron Jobs)
 
