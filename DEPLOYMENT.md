@@ -9,10 +9,9 @@ shared plan at `lending-api.techfuxion.online`.
 > file for the actual upload; this document is the reference for how
 > the package is structured and how to rebuild it.
 >
-> **Security hold:** the current production lockfile still has Composer
-> audit advisories in runtime dependencies (including Guzzle/Symfony).
-> Do not upload the current bundle until those dependencies are updated,
-> `composer audit --no-dev` is clean, and the archive is rebuilt.
+> **Security check:** the current bundle was rebuilt from the patched
+> production lockfile and `composer audit --no-dev` reports no advisories.
+> Re-run the audit and rebuild the archive after any future dependency change.
 
 ## 1. Prepare the API build locally
 
