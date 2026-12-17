@@ -92,7 +92,7 @@ class _ScheduleBodyState extends State<_ScheduleBody>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 2, vsync: this)..addListener(_onTabChanged);
+    _tabs = TabController(length: 3, vsync: this)..addListener(_onTabChanged);
   }
 
   @override
@@ -128,6 +128,12 @@ class _ScheduleBodyState extends State<_ScheduleBody>
 
   List<LoanSchedule> get _paidRows {
     final rows = widget.rows.where((row) => row.balance <= 0.005).toList();
+    rows.sort((a, b) => a.installmentNo.compareTo(b.installmentNo));
+    return rows;
+  }
+
+  List<LoanSchedule> get _allRows {
+    final rows = List<LoanSchedule>.of(widget.rows);
     rows.sort((a, b) => a.installmentNo.compareTo(b.installmentNo));
     return rows;
   }
@@ -214,7 +220,11 @@ class _ScheduleBodyState extends State<_ScheduleBody>
   Widget build(BuildContext context) {
     final pendingRows = _pendingRows;
     final paidRows = _paidRows;
-    final activeRows = _tabs.index == 0 ? pendingRows : paidRows;
+    final activeRows = switch (_tabs.index) {
+      0 => pendingRows,
+      1 => paidRows,
+      _ => _allRows,
+    };
     final totalDue = widget.rows.fold<double>(
       0,
       (sum, row) => sum + row.amountDue,
@@ -297,6 +307,7 @@ class _ScheduleBodyState extends State<_ScheduleBody>
                   tabs: [
                     Tab(text: 'Pending (${pendingRows.length})'),
                     Tab(text: 'Paid (${paidRows.length})'),
+                    Tab(text: 'All (${widget.rows.length})'),
                   ],
                 ),
               ),
@@ -320,13 +331,15 @@ class _ScheduleBodyState extends State<_ScheduleBody>
                   activeRows,
                   selectable: _tabs.index == 0,
                 ),
-                const SizedBox(height: AppSpacing.lg),
-                Text(
-                  'Select one or more pending installments. You can reduce each amount for a partial payment.',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
+                if (_tabs.index == 0) ...[
+                  const SizedBox(height: AppSpacing.lg),
+                  Text(
+                    'Select one or more pending installments. You can reduce each amount for a partial payment.',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),

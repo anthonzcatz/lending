@@ -7,7 +7,7 @@ import 'package:lending_app/shared/models/loan.dart';
 
 void main() {
   testWidgets(
-    'shows paid and pending tabs and accepts a partial installment amount',
+    'shows pending, paid, and all tabs and accepts a partial installment amount',
     (tester) async {
       final rows = [
         LoanSchedule(
@@ -53,6 +53,7 @@ void main() {
 
       expect(find.text('Pending (2)'), findsOneWidget);
       expect(find.text('Paid (1)'), findsOneWidget);
+      expect(find.text('All (3)'), findsOneWidget);
       expect(find.text('Installment 1'), findsOneWidget);
       expect(find.text('Installment 2'), findsOneWidget);
       expect(find.text('Installment 3'), findsNothing);
@@ -74,6 +75,17 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Installment 3'), findsOneWidget);
       expect(find.byType(Checkbox), findsNothing);
+
+      await tester.tap(find.text('All (3)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Installment 1'), findsOneWidget);
+      expect(find.text('Installment 2'), findsOneWidget);
+      expect(find.text('Installment 3'), findsOneWidget);
+      expect(find.byType(Checkbox), findsNothing);
+      expect(
+        find.byKey(const ValueKey('pay-selected-installments')),
+        findsNothing,
+      );
     },
   );
 }
