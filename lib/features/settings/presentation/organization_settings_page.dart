@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:lending_app/core/providers/app_providers.dart';
 import 'package:lending_app/core/theme/app_dimensions.dart';
 import 'package:lending_app/core/theme/app_spacing.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
@@ -11,8 +12,10 @@ import 'package:lending_app/core/widgets/app_states.dart';
 import 'package:lending_app/features/settings/data/settings_repository.dart';
 import 'package:lending_app/shared/models/organization.dart';
 
-final _organizationProvider =
-    FutureProvider.autoDispose<OrganizationSettings>((ref) {
+final _organizationProvider = FutureProvider.autoDispose<OrganizationSettings>((
+  ref,
+) {
+  ref.watch(syncRevisionProvider);
   return ref.watch(settingsRepositoryProvider).organization();
 });
 
@@ -126,7 +129,6 @@ class OrganizationSettingsPage extends ConsumerWidget {
   }
 }
 
-
 /// Edit dialog for organization identity — name and timezone. Currency
 /// is intentionally excluded: amounts are peso-denominated throughout
 /// the ledger, so the label is informational only.
@@ -143,10 +145,12 @@ class _OrganizationEditDialog extends ConsumerStatefulWidget {
 class _OrganizationEditDialogState
     extends ConsumerState<_OrganizationEditDialog> {
   final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _name =
-      TextEditingController(text: widget.org.name);
-  late final TextEditingController _timezone =
-      TextEditingController(text: widget.org.timezone);
+  late final TextEditingController _name = TextEditingController(
+    text: widget.org.name,
+  );
+  late final TextEditingController _timezone = TextEditingController(
+    text: widget.org.timezone,
+  );
   bool _saving = false;
   String? _error;
 
@@ -164,7 +168,9 @@ class _OrganizationEditDialogState
       _error = null;
     });
     try {
-      await ref.read(settingsRepositoryProvider).updateOrganization(
+      await ref
+          .read(settingsRepositoryProvider)
+          .updateOrganization(
             name: _name.text.trim(),
             timezone: _timezone.text.trim(),
           );
@@ -210,8 +216,9 @@ class _OrganizationEditDialogState
                 const SizedBox(height: AppSpacing.md),
                 Text(
                   _error!,
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: theme.colorScheme.error),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
                 ),
               ],
             ],
@@ -284,15 +291,12 @@ class _LogoCardState extends ConsumerState<_LogoCard> {
     }
     setState(() => _busy = true);
     try {
-      await ref.read(settingsRepositoryProvider).uploadLogo(
-            bytes: file.bytes!,
-            filename: file.name,
-          );
+      await ref
+          .read(settingsRepositoryProvider)
+          .uploadLogo(bytes: file.bytes!, filename: file.name);
       await _load();
       ref.invalidate(_organizationProvider);
-      messenger.showSnackBar(
-        const SnackBar(content: Text('Logo updated')),
-      );
+      messenger.showSnackBar(const SnackBar(content: Text('Logo updated')));
     } catch (e) {
       messenger.showSnackBar(
         SnackBar(
@@ -355,14 +359,14 @@ class _LogoCardState extends ConsumerState<_LogoCard> {
                         ),
                       )
                     : (_logoBytes != null
-                        ? Image.memory(
-                            Uint8List.fromList(_logoBytes!),
-                            fit: BoxFit.contain,
-                          )
-                        : Icon(
-                            Icons.business_outlined,
-                            color: scheme.onSurfaceVariant,
-                          )),
+                          ? Image.memory(
+                              Uint8List.fromList(_logoBytes!),
+                              fit: BoxFit.contain,
+                            )
+                          : Icon(
+                              Icons.business_outlined,
+                              color: scheme.onSurfaceVariant,
+                            )),
               ),
               const SizedBox(width: AppSpacing.lg),
               Expanded(
@@ -407,10 +411,7 @@ class _LogoCardState extends ConsumerState<_LogoCard> {
                     size: 18,
                     color: scheme.error,
                   ),
-                  label: Text(
-                    'Remove',
-                    style: TextStyle(color: scheme.error),
-                  ),
+                  label: Text('Remove', style: TextStyle(color: scheme.error)),
                 ),
             ],
           ),

@@ -16,8 +16,10 @@ abstract final class Routes {
   static const loans = '/loans';
   static const loanApply = '/loans/apply';
   static const loanProducts = '/loans/products';
+  static const loanProductCreate = '/loans/products/new';
   static String loanDetail(int id) => '/loans/$id';
   static String loanProductDetail(int id) => '/loans/products/$id';
+  static String loanProductEdit(int id) => '/loans/products/$id/edit';
   static String loanApproval(int id) => '/loans/$id/approval';
   static String loanSchedule(int id) => '/loans/$id/schedule';
   static String loanSettlement(int id) => '/loans/$id/settlement';

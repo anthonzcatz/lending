@@ -7,35 +7,41 @@ import 'package:lending_app/core/theme/app_dimensions.dart';
 import 'package:lending_app/core/theme/app_spacing.dart';
 import 'package:lending_app/core/theme/theme_mode_controller.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
+import 'package:lending_app/features/auth/application/auth_controller.dart';
 
 /// SettingsPage — grouped menu of every settings destination.
-class SettingsPage extends StatelessWidget {
+class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return const AppPageScaffold(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(authControllerProvider).user;
+    final centralSettings = user != null && user.hasCentralAccess;
+
+    return AppPageScaffold(
       title: 'Settings',
       maxWidth: AppDimensions.contentMaxWidth,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _SettingsSection(
-            title: 'Workspace',
-            tiles: [
-              _SettingsTile(
-                icon: Icons.business_outlined,
-                label: 'Organization',
-                route: Routes.organizationSettings,
-              ),
-              _SettingsTile(
-                icon: Icons.store_outlined,
-                label: 'Branch management',
-                route: Routes.branchManagement,
-              ),
-            ],
-          ),
-          SizedBox(height: AppSpacing.sectionGap),
+          if (centralSettings) ...[
+            _SettingsSection(
+              title: 'Workspace',
+              tiles: [
+                const _SettingsTile(
+                  icon: Icons.business_outlined,
+                  label: 'Organization',
+                  route: Routes.organizationSettings,
+                ),
+                const _SettingsTile(
+                  icon: Icons.store_outlined,
+                  label: 'Branch management',
+                  route: Routes.branchManagement,
+                ),
+              ],
+            ),
+            SizedBox(height: AppSpacing.sectionGap),
+          ],
           _SettingsSection(
             title: 'Team',
             tiles: [
@@ -52,48 +58,31 @@ class SettingsPage extends StatelessWidget {
             ],
           ),
           SizedBox(height: AppSpacing.sectionGap),
-          _SettingsSection(
-            title: 'Lending rules',
-            tiles: [
-              _SettingsTile(
-                icon: Icons.payments_outlined,
-                label: 'Loan configuration',
-                route: Routes.loanConfiguration,
-              ),
-              _SettingsTile(
-                icon: Icons.percent_outlined,
-                label: 'Interest configuration',
-                route: Routes.interestConfiguration,
-              ),
-              _SettingsTile(
-                icon: Icons.warning_amber_outlined,
-                label: 'Penalty configuration',
-                route: Routes.penaltyConfiguration,
-              ),
-              _SettingsTile(
-                icon: Icons.sell_outlined,
-                label: 'Discount configuration',
-                route: Routes.discountConfiguration,
-              ),
-            ],
-          ),
-          SizedBox(height: AppSpacing.sectionGap),
-          _SettingsSection(
-            title: 'Preferences',
-            tiles: [
-              _AppearanceTile(),
-            ],
-          ),
+          if (centralSettings) ...[
+            _SettingsSection(
+              title: 'Lending rules',
+              tiles: [
+                const _SettingsTile(
+                  icon: Icons.warning_amber_outlined,
+                  label: 'Penalty configuration',
+                  route: Routes.penaltyConfiguration,
+                ),
+              ],
+            ),
+            SizedBox(height: AppSpacing.sectionGap),
+          ],
+          _SettingsSection(title: 'Preferences', tiles: [_AppearanceTile()]),
           SizedBox(height: AppSpacing.sectionGap),
           _SettingsSection(
             title: 'Account',
             tiles: [
-              _SettingsTile(
-                icon: Icons.workspace_premium_outlined,
-                label: 'Subscription',
-                route: Routes.subscription,
-              ),
-              _SettingsTile(
+              if (centralSettings)
+                const _SettingsTile(
+                  icon: Icons.workspace_premium_outlined,
+                  label: 'Subscription',
+                  route: Routes.subscription,
+                ),
+              const _SettingsTile(
                 icon: Icons.lock_outline,
                 label: 'Security',
                 route: Routes.securitySettings,
@@ -177,14 +166,8 @@ class _SettingsTile extends StatelessWidget {
               child: Icon(icon, size: 18, color: scheme.primary),
             ),
             const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Text(label, style: theme.textTheme.titleSmall),
-            ),
-            Icon(
-              Icons.chevron_right,
-              size: 18,
-              color: scheme.onSurfaceVariant,
-            ),
+            Expanded(child: Text(label, style: theme.textTheme.titleSmall)),
+            Icon(Icons.chevron_right, size: 18, color: scheme.onSurfaceVariant),
           ],
         ),
       ),
@@ -224,8 +207,11 @@ class _AppearanceTile extends ConsumerWidget {
                 color: scheme.primary.withValues(alpha: 0.10),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(Icons.contrast_outlined,
-                  size: 18, color: scheme.primary),
+              child: Icon(
+                Icons.contrast_outlined,
+                size: 18,
+                color: scheme.primary,
+              ),
             ),
             const SizedBox(width: AppSpacing.md),
             Expanded(
@@ -233,8 +219,7 @@ class _AppearanceTile extends ConsumerWidget {
             ),
             Text(label, style: theme.textTheme.bodySmall),
             const SizedBox(width: AppSpacing.xs),
-            Icon(Icons.chevron_right,
-                size: 18, color: scheme.onSurfaceVariant),
+            Icon(Icons.chevron_right, size: 18, color: scheme.onSurfaceVariant),
           ],
         ),
       ),
@@ -255,25 +240,45 @@ Future<void> _pickThemeMode(BuildContext context, WidgetRef ref) async {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.sm),
-              child: Text('Appearance',
-                  style: Theme.of(sheetContext).textTheme.titleMedium),
+                AppSpacing.lg,
+                0,
+                AppSpacing.lg,
+                AppSpacing.sm,
+              ),
+              child: Text(
+                'Appearance',
+                style: Theme.of(sheetContext).textTheme.titleMedium,
+              ),
             ),
             for (final (mode, label, hint, icon) in [
-              (ThemeMode.light, 'Light', 'Always use the light theme',
-                  Icons.light_mode_outlined),
-              (ThemeMode.dark, 'Dark', 'Always use the dark theme',
-                  Icons.dark_mode_outlined),
-              (ThemeMode.system, 'System', 'Follow the device setting',
-                  Icons.settings_suggest_outlined),
+              (
+                ThemeMode.light,
+                'Light',
+                'Always use the light theme',
+                Icons.light_mode_outlined,
+              ),
+              (
+                ThemeMode.dark,
+                'Dark',
+                'Always use the dark theme',
+                Icons.dark_mode_outlined,
+              ),
+              (
+                ThemeMode.system,
+                'System',
+                'Follow the device setting',
+                Icons.settings_suggest_outlined,
+              ),
             ])
               ListTile(
                 leading: Icon(icon),
                 title: Text(label),
                 subtitle: Text(hint),
                 trailing: mode == current
-                    ? Icon(Icons.check_circle,
-                        color: Theme.of(sheetContext).colorScheme.primary)
+                    ? Icon(
+                        Icons.check_circle,
+                        color: Theme.of(sheetContext).colorScheme.primary,
+                      )
                     : null,
                 onTap: () {
                   ref.read(themeModeProvider.notifier).setMode(mode);

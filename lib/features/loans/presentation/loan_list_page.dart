@@ -12,6 +12,7 @@ import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_pagination.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
 import '../../../core/widgets/app_skeleton.dart';
+import 'package:lending_app/features/auth/application/auth_controller.dart';
 import 'package:lending_app/features/loans/application/loan_providers.dart';
 import 'package:lending_app/shared/models/loan.dart';
 
@@ -28,6 +29,8 @@ class LoanListPage extends ConsumerWidget {
         ref.watch(loanProductsProvider).value?.items ?? const <LoanProduct>[];
     final scheme = Theme.of(context).colorScheme;
     final compact = MediaQuery.sizeOf(context).width < 520;
+    final canCreateLoans =
+        ref.watch(authControllerProvider).user?.can('loans.create') ?? false;
 
     return AppPageScaffold(
       title: 'Loans',
@@ -37,11 +40,13 @@ class LoanListPage extends ConsumerWidget {
         ref.invalidate(loanListProvider);
         await ref.read(loanListProvider.future);
       },
-      floatingAction: FloatingActionButton.extended(
-        onPressed: () => context.push(Routes.loanApply),
-        icon: const Icon(Icons.add_card_outlined, size: 20),
-        label: const Text('Apply'),
-      ),
+      floatingAction: canCreateLoans
+          ? FloatingActionButton.extended(
+              onPressed: () => context.push(Routes.loanApply),
+              icon: const Icon(Icons.add_card_outlined, size: 20),
+              label: const Text('Apply'),
+            )
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

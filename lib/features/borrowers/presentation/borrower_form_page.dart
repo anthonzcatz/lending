@@ -11,8 +11,14 @@ import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_dialogs.dart';
 import '../../../core/widgets/app_fields.dart';
 import '../../../core/widgets/app_page_scaffold.dart';
+import '../../auth/application/auth_controller.dart';
+import '../../settings/data/settings_repository.dart';
 import '../application/borrower_providers.dart';
 import '../data/borrower_repository.dart';
+
+final _borrowerBranchesProvider = FutureProvider.autoDispose((ref) {
+  return ref.watch(settingsRepositoryProvider).branches();
+});
 
 /// BorrowerCreatePage / BorrowerEditPage — one validated form.
 /// Duplicate-submit prevention + unsaved-change guard per spec.
@@ -40,6 +46,8 @@ class _BorrowerFormPageState extends ConsumerState<BorrowerFormPage> {
   bool _saving = false;
   bool _dirty = false;
   String? _error;
+  int? _branchId;
+  bool _branchInitialized = false;
 
   bool get _isEdit => widget.borrowerId != null;
 
@@ -65,6 +73,7 @@ class _BorrowerFormPageState extends ConsumerState<BorrowerFormPage> {
       _email.text = b.email ?? '';
       _address.text = b.address ?? '';
       _notes.text = b.notes ?? '';
+      _branchId = b.branchId;
     } on ApiException catch (e) {
       _error = e.message;
     } finally {
@@ -94,6 +103,7 @@ class _BorrowerFormPageState extends ConsumerState<BorrowerFormPage> {
       'email': _email.text.trim(),
       'address': _address.text.trim(),
       'notes': _notes.text.trim(),
+      'branch_id': _branchId,
     };
     try {
       final repo = ref.read(borrowerRepositoryProvider);
@@ -118,6 +128,54 @@ class _BorrowerFormPageState extends ConsumerState<BorrowerFormPage> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  Widget _branchSelector(BuildContext context) {
+    final branches = ref.watch(_borrowerBranchesProvider).valueOrNull ?? const [];
+    final user = ref.watch(authControllerProvider).user;
+    final restrictedBranchId = user != null && !user.isAdmin ? user.branchId : null;
+    if (!_branchInitialized) {
+      _branchId ??= restrictedBranchId;
+      _branchInitialized = true;
+    }
+
+    if (restrictedBranchId != null) {
+      final branchName = branches
+          .where((branch) => branch.id == restrictedBranchId)
+          .map((branch) => branch.name)
+          .firstOrNull;
+      return InputDecorator(
+        decoration: const InputDecoration(
+          labelText: 'Branch',
+          helperText: 'Borrowers you create stay assigned to your branch.',
+        ),
+        child: Text(branchName ?? 'Assigned branch'),
+      );
+    }
+
+    if (branches.isEmpty) return const SizedBox.shrink();
+    return DropdownButtonFormField<int?>(
+      initialValue: _branchId,
+      decoration: const InputDecoration(
+        labelText: 'Branch',
+        helperText: 'Organization-wide borrowers are not visible to branch-restricted users.',
+      ),
+      items: [
+        const DropdownMenuItem<int?>(
+          value: null,
+          child: Text('Organization-wide'),
+        ),
+        for (final branch in branches)
+          DropdownMenuItem<int?>(
+            value: branch.id,
+            child: Text(branch.name),
+          ),
+      ],
+      onChanged: (value) {
+        _dirty = true;
+        setState(() => _branchId = value);
+      },
+    );
   }
 
   @override
@@ -177,6 +235,8 @@ class _BorrowerFormPageState extends ConsumerState<BorrowerFormPage> {
                 prefixIcon: Icons.phone_outlined,
                 validator: Validators.phone,
               ),
+              const SizedBox(height: AppSpacing.lg),
+              _branchSelector(context),
               const SizedBox(height: AppSpacing.lg),
               AppTextField(
                 label: 'Email',

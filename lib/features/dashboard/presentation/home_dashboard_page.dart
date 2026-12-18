@@ -169,12 +169,13 @@ class HomeDashboardPage extends ConsumerWidget {
                                 loading: () => const SizedBox.shrink(),
                                 error: (_, _) => const SizedBox.shrink(),
                               ),
-                              ActionChip(
-                                avatar: const Icon(Icons.trending_up, size: 16),
-                                label: const Text('Financial overview'),
-                                onPressed: () =>
-                                    context.push(Routes.financialOverview),
-                              ),
+                              if (user?.can('reports.view') ?? false)
+                                ActionChip(
+                                  avatar: const Icon(Icons.trending_up, size: 16),
+                                  label: const Text('Financial overview'),
+                                  onPressed: () =>
+                                      context.push(Routes.financialOverview),
+                                ),
                             ],
                           ),
                         ],

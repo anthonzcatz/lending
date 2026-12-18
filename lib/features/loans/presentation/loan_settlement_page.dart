@@ -6,6 +6,7 @@ import 'package:lending_app/core/router/routes.dart';
 import 'package:lending_app/core/theme/app_dimensions.dart';
 import 'package:lending_app/core/theme/app_spacing.dart';
 import 'package:lending_app/core/utils/formatters.dart';
+import 'package:lending_app/core/utils/idempotency.dart';
 import 'package:lending_app/core/utils/validators.dart';
 import 'package:lending_app/core/widgets/app_buttons.dart';
 import 'package:lending_app/core/widgets/app_dialogs.dart';
@@ -36,6 +37,13 @@ class _LoanSettlementPageState extends ConsumerState<LoanSettlementPage> {
   bool _saving = false;
   bool _prefilled = false;
   String? _error;
+  String? _idempotencyKey;
+
+  @override
+  void initState() {
+    super.initState();
+    _amount.addListener(() => _idempotencyKey = null);
+  }
 
   @override
   void dispose() {
@@ -58,9 +66,13 @@ class _LoanSettlementPageState extends ConsumerState<LoanSettlementPage> {
       _error = null;
     });
     try {
-      await ref
-          .read(loanRepositoryProvider)
-          .settle(widget.loanId, amount: amount, method: _method);
+      _idempotencyKey ??= newIdempotencyKey('settle');
+      await ref.read(loanRepositoryProvider).settle(
+        widget.loanId,
+        amount: amount,
+        method: _method,
+        idempotencyKey: _idempotencyKey,
+      );
       ref.invalidate(loanDetailProvider(widget.loanId));
       ref.invalidate(loanScheduleProvider(widget.loanId));
       ref.invalidate(loanListProvider);
@@ -182,7 +194,10 @@ class _LoanSettlementPageState extends ConsumerState<LoanSettlementPage> {
               ),
               DropdownMenuItem(value: 'qrph', child: Text('QRPh')),
             ],
-            onChanged: (v) => setState(() => _method = v ?? 'cash'),
+            onChanged: (v) => setState(() {
+              _method = v ?? 'cash';
+              _idempotencyKey = null;
+            }),
             validator: (v) => v == null ? 'Method is required' : null,
           ),
           const SizedBox(height: AppSpacing.xxl),

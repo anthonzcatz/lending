@@ -1,23 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:lending_app/core/providers/app_providers.dart';
 import 'package:lending_app/core/theme/app_colors.dart';
 import 'package:lending_app/core/theme/app_dimensions.dart';
 import 'package:lending_app/core/theme/app_spacing.dart';
 import 'package:lending_app/core/utils/formatters.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
+import 'package:lending_app/features/more/application/notification_providers.dart';
 import 'package:lending_app/shared/models/organization.dart';
-
-final notificationsProvider = FutureProvider.autoDispose<List<AppNotification>>(
-  (ref) async {
-    final res = await ref.watch(apiClientProvider).get('/notifications');
-    return ((res as Map?)?['data'] as List? ?? res as List? ?? const [])
-        .map((e) => AppNotification.fromJson(e as Map<String, dynamic>))
-        .toList();
-  },
-);
 
 /// NotificationsPage — inbox-style list fed by GET /notifications.
 /// Type drives a semantic icon color; unread items are bold.

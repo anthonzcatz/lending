@@ -8,6 +8,7 @@ import 'package:lending_app/core/router/routes.dart';
 import 'package:lending_app/core/theme/app_dimensions.dart';
 import 'package:lending_app/core/theme/app_spacing.dart';
 import 'package:lending_app/core/utils/formatters.dart';
+import 'package:lending_app/core/utils/idempotency.dart';
 import 'package:lending_app/core/utils/list_query.dart';
 import 'package:lending_app/core/utils/validators.dart';
 import 'package:lending_app/core/widgets/app_buttons.dart';
@@ -63,6 +64,7 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
   PaymentAllocationPreview? _preview;
   int? _previewLoanId;
   double? _previewAmount;
+  String? _idempotencyKey;
 
   bool _previewing = false;
   bool _posting = false;
@@ -125,6 +127,8 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
     for (final c in [_amountCtrl, _notesCtrl]) {
       c.addListener(() => _dirty = true);
     }
+    _amountCtrl.addListener(() => _idempotencyKey = null);
+    _notesCtrl.addListener(() => _idempotencyKey = null);
   }
 
   TextEditingController _createInstallmentController(double amount) {
@@ -136,9 +140,7 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
   void _onInstallmentAmountChanged() {
     if (!mounted) return;
     _dirty = true;
-    _preview = null;
-    _previewLoanId = null;
-    _previewAmount = null;
+    _clearPreview();
     _updateTargetedAmount();
     setState(() {});
   }
@@ -202,9 +204,7 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
     } else {
       _updateTargetedAmount();
     }
-    _preview = null;
-    _previewLoanId = null;
-    _previewAmount = null;
+    _clearPreview();
     _dirty = true;
     setState(() {});
   }
@@ -224,9 +224,7 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
       }
     }
     _updateTargetedAmount();
-    _preview = null;
-    _previewLoanId = null;
-    _previewAmount = null;
+    _clearPreview();
     _dirty = true;
     setState(() {});
   }
@@ -237,20 +235,21 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
     }
     _installmentControllers.clear();
     _amountCtrl.clear();
-    _preview = null;
-    _previewLoanId = null;
-    _previewAmount = null;
+    _clearPreview();
     _dirty = true;
     setState(() {});
   }
 
+  void _clearPreview() {
+    _preview = null;
+    _previewLoanId = null;
+    _previewAmount = null;
+    _idempotencyKey = null;
+  }
+
   void _invalidatePreview() {
     if (_preview != null) {
-      setState(() {
-        _preview = null;
-        _previewLoanId = null;
-        _previewAmount = null;
-      });
+      setState(_clearPreview);
     }
   }
 
@@ -295,15 +294,14 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
           );
       setState(() {
         if (_hasTargetedAllocations && preview.scheduleAllocations.isEmpty) {
-          _preview = null;
-          _previewLoanId = null;
-          _previewAmount = null;
+          _clearPreview();
           _error =
               'The API server does not support selected installment payments yet. Update the backend before posting this payment.';
         } else {
           _preview = preview;
           _previewLoanId = _loanId;
           _previewAmount = _amount;
+          _idempotencyKey ??= newIdempotencyKey('pay');
         }
       });
     } on ApiException catch (e) {
@@ -334,12 +332,14 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
           ref.read(loanScheduleProvider(_loanId!)).valueOrNull ??
           const <LoanSchedule>[];
       final allocations = _allocationPayload(scheduleRows);
+      _idempotencyKey ??= newIdempotencyKey('pay');
       final payment = await ref.read(collectionRepositoryProvider).record({
         'loan_id': _loanId,
         'amount': _amount,
         'method': _method,
         'paid_at': DateFormat('yyyy-MM-dd').format(_paidAt),
         'notes': _notesCtrl.text.trim(),
+        'idempotency_key': _idempotencyKey,
         if (_hasTargetedAllocations)
           'schedule_allocations': allocations
               .map((allocation) => allocation.toJson())
@@ -442,6 +442,7 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
                     : null,
                 onChanged: (l) {
                   _invalidatePreview();
+                  _idempotencyKey = null;
                   setState(() {
                     if (l.id != _loan?.id) {
                       for (final controller in _installmentControllers.values) {
@@ -507,6 +508,7 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
                 methods: _methods,
                 onChanged: (value) {
                   _dirty = true;
+                  _idempotencyKey = null;
                   setState(() => _method = value);
                 },
               ),
@@ -518,6 +520,7 @@ class _RecordPaymentPageState extends ConsumerState<RecordPaymentPage> {
                 lastDate: DateTime.now(),
                 onChanged: (v) {
                   _dirty = true;
+                  _idempotencyKey = null;
                   setState(() => _paidAt = v);
                 },
               ),

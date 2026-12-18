@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:lending_app/core/providers/app_providers.dart';
 import 'package:lending_app/core/theme/app_dimensions.dart';
 import 'package:lending_app/core/theme/app_spacing.dart';
 import 'package:lending_app/core/widgets/app_badges.dart';
@@ -11,6 +12,7 @@ import 'package:lending_app/features/settings/presentation/branch_form_dialog.da
 import 'package:lending_app/shared/models/organization.dart';
 
 final _branchesProvider = FutureProvider.autoDispose<List<Branch>>((ref) {
+  ref.watch(syncRevisionProvider);
   return ref.watch(settingsRepositoryProvider).branches();
 });
 
@@ -105,44 +107,47 @@ class _BranchTile extends StatelessWidget {
           vertical: AppSpacing.md,
         ),
         child: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: scheme.primary.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(10),
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: scheme.primary.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(
+                Icons.store_outlined,
+                size: 18,
+                color: scheme.primary,
+              ),
             ),
-            child: Icon(
-              Icons.store_outlined,
-              size: 18,
-              color: scheme.primary,
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    branch.name,
+                    style: theme.textTheme.titleSmall,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    'Branch #${branch.id}',
+                    style: theme.textTheme.labelMedium,
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  branch.name,
-                  style: theme.textTheme.titleSmall,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  'Branch #${branch.id}',
-                  style: theme.textTheme.labelMedium,
-                ),
-              ],
-            ),
-          ),
-          if (branch.isMain)
-            const AppStatusBadge(status: 'active', label: 'Main')
-          else if (onEdit != null)
-            Icon(Icons.edit_outlined,
-                size: 16, color: scheme.onSurfaceVariant),
-        ],
+            if (branch.isMain)
+              const AppStatusBadge(status: 'active', label: 'Main')
+            else if (onEdit != null)
+              Icon(
+                Icons.edit_outlined,
+                size: 16,
+                color: scheme.onSurfaceVariant,
+              ),
+          ],
         ),
       ),
     );

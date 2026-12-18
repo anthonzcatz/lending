@@ -35,6 +35,20 @@ class AuthController extends Notifier<AuthState> {
       ref.read(apiClientProvider).setToken(null);
       state = const AuthState(status: AuthStatus.unauthenticated);
     };
+    ref.read(apiClientProvider).onPasswordChangeRequired = () {
+      final user = state.user;
+      if (state.status != AuthStatus.authenticated ||
+          user == null ||
+          user.mustChangePassword) {
+        return;
+      }
+      final userJson = user.toJson()
+        ..['must_change_password'] = true;
+      state = AuthState(
+        status: AuthStatus.authenticated,
+        user: AppUser.fromJson(userJson),
+      );
+    };
     Future.microtask(restore);
     return const AuthState();
   }

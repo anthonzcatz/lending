@@ -70,6 +70,8 @@ APP_ENV=production
 APP_DEBUG=false
 APP_KEY=                    # generate locally: php artisan key:generate --show
 APP_URL=https://lending-api.techfuxion.online
+APP_TIMEZONE=Asia/Manila
+SANCTUM_TOKEN_EXPIRATION=43200
 
 DB_CONNECTION=mysql
 DB_HOST=localhost           # Hostinger shared MySQL is 'localhost'
@@ -127,6 +129,22 @@ Do not run `db:seed` against an existing production database. The
 `dist/lending_seed.sql` file contains demo data and is only for a new or
 empty database.
 
+Before running the integrity migration on an existing database, take a
+backup and confirm there are no duplicate business document numbers. In
+phpMyAdmin, every one of these checks must return zero rows:
+
+```sql
+SELECT organization_id, loan_no, COUNT(*) c FROM loans GROUP BY organization_id, loan_no HAVING c > 1;
+SELECT organization_id, reference_no, COUNT(*) c FROM borrowers GROUP BY organization_id, reference_no HAVING c > 1;
+SELECT organization_id, receipt_no, COUNT(*) c FROM payments WHERE receipt_no IS NOT NULL GROUP BY organization_id, receipt_no HAVING c > 1;
+SELECT organization_id, entry_no, COUNT(*) c FROM journal_entries GROUP BY organization_id, entry_no HAVING c > 1;
+SELECT organization_id, investor_id, period, COUNT(*) c FROM profit_distributions GROUP BY organization_id, investor_id, period HAVING c > 1;
+```
+
+If any row is returned, stop and correct the duplicate records before
+running the migration; otherwise MySQL will correctly refuse to create the
+protective unique indexes.
+
 ## 7. Cron jobs (hPanel → Advanced → Cron Jobs)
 
 ```
@@ -141,6 +159,16 @@ Rebuild the app with the production API URL:
 ```bat
 flutter build apk --release --dart-define=API_BASE_URL=https://lending-api.techfuxion.online/api/v1
 ```
+
+Release builds use the local upload signing key when both
+`android/key.properties` and `android/app/upload-keystore.jks` are present.
+Those files are intentionally gitignored because they control whether future
+Android updates are accepted as coming from the same publisher. Back up both
+files, including the keystore and key passwords, in a password manager or
+encrypted offline backup. Never commit them or send them through chat/email.
+If they are lost, existing phones cannot be updated to a differently signed
+APK without uninstalling the app first; if the app is later published, losing
+the key can make normal store updates impossible.
 
 ## 9. Post-deploy smoke tests
 

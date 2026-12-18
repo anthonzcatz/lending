@@ -14,6 +14,7 @@ import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_pagination.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
 import '../../../core/widgets/app_skeleton.dart';
+import 'package:lending_app/features/auth/application/auth_controller.dart';
 import 'package:lending_app/features/collections/application/collection_providers.dart';
 import 'package:lending_app/shared/models/payment.dart';
 
@@ -28,6 +29,8 @@ class CollectionListPage extends ConsumerWidget {
     final query = ref.watch(collectionQueryProvider);
     final list = ref.watch(collectionDueProvider);
     final scheme = Theme.of(context).colorScheme;
+    final canRecordPayments =
+        ref.watch(authControllerProvider).user?.can('payments.record') ?? false;
 
     return AppPageScaffold(
       title: 'Due for collection',
@@ -36,11 +39,13 @@ class CollectionListPage extends ConsumerWidget {
         ref.invalidate(collectionDueProvider);
         await ref.read(collectionDueProvider.future);
       },
-      floatingAction: FloatingActionButton.extended(
-        onPressed: () => context.push(Routes.recordPayment),
-        icon: const Icon(Icons.add_card_outlined, size: 20),
-        label: const Text('Record payment'),
-      ),
+      floatingAction: canRecordPayments
+          ? FloatingActionButton.extended(
+              onPressed: () => context.push(Routes.recordPayment),
+              icon: const Icon(Icons.add_card_outlined, size: 20),
+              label: const Text('Record payment'),
+            )
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -91,7 +96,7 @@ class CollectionListPage extends ConsumerWidget {
                         child: Column(
                           children: [
                             for (var i = 0; i < page.items.length; i++) ...[
-                              _DueTile(row: page.items[i]),
+                              _DueTile(row: page.items[i], canRecordPayments: canRecordPayments),
                               if (i < page.items.length - 1)
                                 const Divider(height: 1),
                             ],
@@ -117,9 +122,10 @@ class CollectionListPage extends ConsumerWidget {
 }
 
 class _DueTile extends StatelessWidget {
-  const _DueTile({required this.row});
+  const _DueTile({required this.row, required this.canRecordPayments});
 
   final Map<String, dynamic> row;
+  final bool canRecordPayments;
 
   @override
   Widget build(BuildContext context) {
@@ -180,10 +186,11 @@ class _DueTile extends StatelessWidget {
                 if (daysOverdue > 0) _DaysOverdue(days: daysOverdue),
               ],
             ),
-            AppIconButton(
-              icon: Icons.add_card_outlined,
-              tooltip: 'Record payment',
-              onPressed: loanId == 0
+            if (canRecordPayments)
+              AppIconButton(
+                icon: Icons.add_card_outlined,
+                tooltip: 'Record payment',
+                onPressed: loanId == 0
                   ? null
                   : () => context.push(
                       Routes.recordPaymentForLoan(loanId),

@@ -23,8 +23,7 @@ class SecuritySettingsPage extends ConsumerStatefulWidget {
       _SecuritySettingsPageState();
 }
 
-class _SecuritySettingsPageState
-    extends ConsumerState<SecuritySettingsPage> {
+class _SecuritySettingsPageState extends ConsumerState<SecuritySettingsPage> {
   final _formKey = GlobalKey<FormState>();
   final _current = TextEditingController();
   final _newPassword = TextEditingController();
@@ -43,14 +42,16 @@ class _SecuritySettingsPageState
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _saving = true);
     try {
-      await ref.read(apiClientProvider).post(
-        '/auth/password',
-        body: {
-          'current_password': _current.text,
-          'password': _newPassword.text,
-          'password_confirmation': _confirm.text,
-        },
-      );
+      await ref
+          .read(apiClientProvider)
+          .post(
+            '/auth/password',
+            body: {
+              'current_password': _current.text,
+              'password': _newPassword.text,
+              'password_confirmation': _confirm.text,
+            },
+          );
       _current.clear();
       _newPassword.clear();
       _confirm.clear();
@@ -58,9 +59,9 @@ class _SecuritySettingsPageState
       // the router guard that locked navigation to this page.
       await ref.read(authControllerProvider.notifier).restore();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Password updated')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Password updated')));
         if (ref.read(authControllerProvider).user?.mustChangePassword ==
             false) {
           context.go(Routes.home);
@@ -68,9 +69,9 @@ class _SecuritySettingsPageState
       }
     } on ApiException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(e.message)));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -101,9 +102,7 @@ class _SecuritySettingsPageState
               decoration: BoxDecoration(
                 color: scheme.errorContainer.withValues(alpha: 0.5),
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: scheme.error.withValues(alpha: 0.4),
-                ),
+                border: Border.all(color: scheme.error.withValues(alpha: 0.4)),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -196,9 +195,10 @@ class _SecuritySettingsPageState
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: Text(
-                    'Your account is signed in on this device. Other '
-                    'sessions are managed by the server and expire '
-                    'automatically when their token is revoked.',
+                    'Your account is signed in on this device. Sessions '
+                    'expire automatically based on server policy and are '
+                    'revoked immediately when your account is disabled or '
+                    'your password is reset.',
                     style: theme.textTheme.bodySmall,
                   ),
                 ),

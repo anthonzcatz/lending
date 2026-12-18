@@ -10,8 +10,8 @@ import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/features/auth/application/auth_controller.dart';
 
 /// MorePage — primary destination. Permission-aware menu grouped into
-/// Investors / Accounting / Reports / System sections; the Accounting,
-/// Reports and Settings entries are only shown to managers.
+/// Investors / Accounting / Reports / System sections; entries are shown
+/// only when the signed-in user has the matching server-side permission.
 class MorePage extends ConsumerWidget {
   const MorePage({super.key});
 
@@ -31,7 +31,15 @@ class MorePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authControllerProvider).user;
-    final isManager = user?.isManager ?? false;
+    final centralAccess = user?.hasCentralAccess ?? false;
+    final canViewInvestors =
+        centralAccess && (user?.can('investors.view') ?? false);
+    final canViewAccounting =
+        centralAccess && (user?.can('accounting.view') ?? false);
+    final canViewExpenses = user?.can('expenses.view') ?? false;
+    final canViewReports = user?.can('reports.view') ?? false;
+    final canViewAudit = centralAccess && (user?.can('audit.view') ?? false);
+    final canManageSettings = user?.can('settings.manage') ?? false;
 
     return AppPageScaffold(
       title: 'More',
@@ -40,64 +48,70 @@ class MorePage extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _MenuSection(
-            title: 'Investors',
-            tiles: [
-              _MenuTile(
-                icon: Icons.savings_outlined,
-                label: 'Investors',
-                onTap: () => context.push(Routes.investors),
-              ),
-              _MenuTile(
-                icon: Icons.pie_chart_outline,
-                label: 'Profit sharing',
-                onTap: () => context.push(Routes.profitSharing),
-              ),
-              _MenuTile(
-                icon: Icons.account_tree_outlined,
-                label: 'Profit allocation',
-                onTap: () => context.push(Routes.profitAllocation),
-              ),
-              _MenuTile(
-                icon: Icons.payments_outlined,
-                label: 'Profit distribution',
-                onTap: () => context.push(Routes.profitDistribution),
-              ),
-            ],
-          ),
-          if (isManager) ...[
+          if (canViewInvestors)
+            _MenuSection(
+              title: 'Investors',
+              tiles: [
+                _MenuTile(
+                  icon: Icons.savings_outlined,
+                  label: 'Investors',
+                  onTap: () => context.push(Routes.investors),
+                ),
+                _MenuTile(
+                  icon: Icons.pie_chart_outline,
+                  label: 'Profit sharing',
+                  onTap: () => context.push(Routes.profitSharing),
+                ),
+                _MenuTile(
+                  icon: Icons.account_tree_outlined,
+                  label: 'Profit allocation',
+                  onTap: () => context.push(Routes.profitAllocation),
+                ),
+                _MenuTile(
+                  icon: Icons.payments_outlined,
+                  label: 'Profit distribution',
+                  onTap: () => context.push(Routes.profitDistribution),
+                ),
+              ],
+            ),
+          if (canViewAccounting || canViewExpenses || canViewReports) ...[
             const SizedBox(height: AppSpacing.sectionGap),
             _MenuSection(
               title: 'Accounting',
               tiles: [
-                _MenuTile(
-                  icon: Icons.dashboard_outlined,
-                  label: 'Dashboard',
-                  onTap: () => context.push(Routes.accounting),
-                ),
-                _MenuTile(
-                  icon: Icons.receipt_long_outlined,
-                  label: 'Expenses',
-                  onTap: () => context.push(Routes.expenses),
-                ),
-                _MenuTile(
-                  icon: Icons.account_balance_outlined,
-                  label: 'Banking',
-                  onTap: () => context.push(Routes.bankAccounts),
-                ),
+                if (canViewAccounting)
+                  _MenuTile(
+                    icon: Icons.dashboard_outlined,
+                    label: 'Dashboard',
+                    onTap: () => context.push(Routes.accounting),
+                  ),
+                if (canViewExpenses)
+                  _MenuTile(
+                    icon: Icons.receipt_long_outlined,
+                    label: 'Expenses',
+                    onTap: () => context.push(Routes.expenses),
+                  ),
+                if (canViewAccounting)
+                  _MenuTile(
+                    icon: Icons.account_balance_outlined,
+                    label: 'Banking',
+                    onTap: () => context.push(Routes.bankAccounts),
+                  ),
               ],
             ),
-            const SizedBox(height: AppSpacing.sectionGap),
-            _MenuSection(
-              title: 'Reports',
-              tiles: [
-                _MenuTile(
-                  icon: Icons.bar_chart_outlined,
-                  label: 'Reports',
-                  onTap: () => context.push(Routes.reports),
-                ),
-              ],
-            ),
+            if (canViewReports) ...[
+              const SizedBox(height: AppSpacing.sectionGap),
+              _MenuSection(
+                title: 'Reports',
+                tiles: [
+                  _MenuTile(
+                    icon: Icons.bar_chart_outlined,
+                    label: 'Reports',
+                    onTap: () => context.push(Routes.reports),
+                  ),
+                ],
+              ),
+            ],
           ],
           const SizedBox(height: AppSpacing.sectionGap),
           _MenuSection(
@@ -108,13 +122,13 @@ class MorePage extends ConsumerWidget {
                 label: 'Notifications',
                 onTap: () => context.push(Routes.notifications),
               ),
-              if (isManager)
+              if (canViewAudit)
                 _MenuTile(
                   icon: Icons.policy_outlined,
                   label: 'Audit trail',
                   onTap: () => context.push(Routes.auditLogs),
                 ),
-              if (isManager)
+              if (canManageSettings)
                 _MenuTile(
                   icon: Icons.settings_outlined,
                   label: 'Settings',
@@ -218,11 +232,7 @@ class _MenuTile extends StatelessWidget {
                 ),
               ),
             ),
-            Icon(
-              Icons.chevron_right,
-              size: 18,
-              color: scheme.onSurfaceVariant,
-            ),
+            Icon(Icons.chevron_right, size: 18, color: scheme.onSurfaceVariant),
           ],
         ),
       ),

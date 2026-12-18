@@ -48,4 +48,22 @@ void main() {
     expect(loan.repaymentDayOfMonth, 15);
     expect(loan.firstPaymentDate, DateTime(2027, 1, 15));
   });
+  test('loan schedule parses restructured closure metadata', () {
+    final schedule = LoanSchedule.fromJson({
+      'id': 11,
+      'loan_id': 7,
+      'installment_no': 1,
+      'due_date': '2026-12-01',
+      'amount_due': 0,
+      'amount_paid': 0,
+      'status': 'restructured',
+      'original_amount_due': 1100,
+      'restructured_at': '2026-12-17T10:00:00.000000Z',
+    });
+
+    expect(schedule.isRestructured, isTrue);
+    expect(schedule.originalAmountDue, 1100);
+    expect(schedule.balance, 0);
+  });
+
 }

@@ -9,6 +9,7 @@ import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_pagination.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
 import 'package:lending_app/features/accounting/application/accounting_providers.dart';
+import 'package:lending_app/features/accounting/data/accounting_repository.dart';
 
 /// BankReconciliationPage — pick a bank account, then review its
 /// statement lines with cleared status. Posting the reconciliation is
@@ -26,6 +27,7 @@ class BankReconciliationPage extends ConsumerStatefulWidget {
 class _BankReconciliationPageState
     extends ConsumerState<BankReconciliationPage> {
   int? _selected;
+  final Set<int> _marking = <int>{};
 
   @override
   void initState() {
@@ -62,6 +64,61 @@ class _BankReconciliationPageState
     return status == 'cleared' || status == 'reconciled';
   }
 
+  Future<void> _confirmReconcile(
+    Map<String, dynamic> row,
+    int? bankAccountId,
+  ) async {
+    if (bankAccountId == null || _cleared(row)) return;
+    final paymentId = row['id'];
+    if (paymentId is! int || _marking.contains(paymentId)) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Mark payment as reconciled?'),
+        content: Text(
+          'Reconcile ${_str(row, const ['reference'])} for '
+          '${Formatters.peso(_num(row, const ['amount']))} into this bank account?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Reconcile'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _marking.add(paymentId));
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref
+          .read(accountingRepositoryProvider)
+          .reconcilePayment(bankAccountId, paymentId);
+      if (!mounted) return;
+      ref.invalidate(reconciliationProvider(bankAccountId));
+      ref.invalidate(bankAccountsProvider);
+      ref.invalidate(cashPositionProvider);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Payment marked as reconciled.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text('Reconciliation failed: $error')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _marking.remove(paymentId));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final accounts = ref.watch(bankAccountsProvider);
@@ -81,21 +138,6 @@ class _BankReconciliationPageState
           ref.invalidate(reconciliationProvider(selected));
         }
       },
-      actions: [
-        TextButton.icon(
-          onPressed: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text(
-                  'Reconciliation posting is handled by the API when available',
-                ),
-              ),
-            );
-          },
-          icon: const Icon(Icons.check_circle_outline, size: 18),
-          label: const Text('Mark reconciled'),
-        ),
-      ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -154,6 +196,10 @@ class _BankReconciliationPageState
                       : Column(
                           children: [
                             AppDataTable(
+                              onRowTap: (row) => _confirmReconcile(
+                                row,
+                                selected,
+                              ),
                               columns: [
                                 AppTableColumn(
                                   label: 'Date',
@@ -195,7 +241,11 @@ class _BankReconciliationPageState
                                 AppTableColumn(
                                   label: 'Status',
                                   value: (row) =>
-                                      _cleared(row) ? 'Cleared' : 'Pending',
+                                      _cleared(row)
+                                      ? 'Cleared'
+                                      : _marking.contains(row['id'])
+                                      ? 'Marking…'
+                                      : 'Tap to reconcile',
                                 ),
                               ],
                               rows: page.items,

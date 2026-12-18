@@ -8,6 +8,7 @@ import 'package:lending_app/core/widgets/app_badges.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_pagination.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
+import 'package:lending_app/features/auth/application/auth_controller.dart';
 import 'package:lending_app/features/loans/application/loan_providers.dart';
 import 'package:lending_app/shared/models/loan.dart';
 
@@ -20,9 +21,20 @@ class LoanProductListPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final products = ref.watch(loanProductsProvider);
     final scheme = Theme.of(context).colorScheme;
+    final user = ref.watch(authControllerProvider).user;
+    final canManageProducts =
+        user != null && user.hasCentralAccess && user.can('settings.manage');
 
     return AppPageScaffold(
       title: 'Loan products',
+      actions: [
+        if (canManageProducts)
+          IconButton(
+            tooltip: 'New loan product',
+            onPressed: () => context.push(Routes.loanProductCreate),
+            icon: const Icon(Icons.add),
+          ),
+      ],
       maxWidth: 900,
       onRefresh: () async {
         ref.invalidate(loanProductsProvider);
@@ -65,9 +77,8 @@ class LoanProductListPage extends ConsumerWidget {
                     lastPage: page.lastPage,
                     total: page.total,
                     perPage: page.perPage,
-                    onPageChanged: (p) => ref
-                        .read(loanProductPageProvider.notifier)
-                        .state = p,
+                    onPageChanged: (p) =>
+                        ref.read(loanProductPageProvider.notifier).state = p,
                   ),
                 ],
               ),
@@ -113,8 +124,10 @@ class _ProductTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                   Text(
-                    '${Formatters.peso(product.minAmount, showCents: false)} '
-                    '\u2013 ${Formatters.peso(product.maxAmount, showCents: false)}',
+                    product.maxAmount > 0
+                        ? '${Formatters.peso(product.minAmount, showCents: false)} '
+                              '\u2013 ${Formatters.peso(product.maxAmount, showCents: false)}'
+                        : 'From ${Formatters.peso(product.minAmount, showCents: false)}',
                     style: theme.textTheme.labelSmall,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -127,11 +140,7 @@ class _ProductTile extends StatelessWidget {
               status: product.isActive ? 'active' : 'closed',
               label: product.isActive ? 'Active' : 'Inactive',
             ),
-            Icon(
-              Icons.chevron_right,
-              size: 18,
-              color: scheme.onSurfaceVariant,
-            ),
+            Icon(Icons.chevron_right, size: 18, color: scheme.onSurfaceVariant),
           ],
         ),
       ),

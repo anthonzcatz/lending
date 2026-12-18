@@ -12,6 +12,7 @@ import 'package:lending_app/core/widgets/app_fields.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_pagination.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
+import 'package:lending_app/features/auth/application/auth_controller.dart';
 import 'package:lending_app/features/collections/application/collection_providers.dart';
 
 /// OverdueAccountsPage — delinquent loans sorted worst-first, with a
@@ -24,6 +25,8 @@ class OverdueAccountsPage extends ConsumerWidget {
     final query = ref.watch(overdueQueryProvider);
     final list = ref.watch(overdueListProvider);
     final scheme = Theme.of(context).colorScheme;
+    final canRecordPayments =
+        ref.watch(authControllerProvider).user?.can('payments.record') ?? false;
 
     final compact = layoutClassFor(MediaQuery.sizeOf(context).width) ==
         LayoutClass.compact;
@@ -31,7 +34,7 @@ class OverdueAccountsPage extends ConsumerWidget {
     return AppPageScaffold(
       title: 'Overdue accounts',
       maxWidth: 900,
-      floatingAction: compact
+      floatingAction: compact && canRecordPayments
           ? FloatingActionButton.extended(
               onPressed: () => context.push(Routes.recordPayment),
               icon: const Icon(Icons.add_card_outlined, size: 20),

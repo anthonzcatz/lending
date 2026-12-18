@@ -5,6 +5,7 @@ class Borrower {
     required this.firstName,
     required this.lastName,
     this.middleName,
+    this.branchId,
     this.phone,
     this.email,
     this.address,
@@ -22,6 +23,7 @@ class Borrower {
         firstName: json['first_name'] as String? ?? '',
         lastName: json['last_name'] as String? ?? '',
         middleName: json['middle_name'] as String?,
+        branchId: (json['branch_id'] as num?)?.toInt(),
         phone: json['phone'] as String?,
         email: json['email'] as String?,
         address: json['address'] as String?,
@@ -42,6 +44,7 @@ class Borrower {
   final String firstName;
   final String lastName;
   final String? middleName;
+  final int? branchId;
   final String? phone;
   final String? email;
   final String? address;
@@ -64,6 +67,7 @@ class Borrower {
         'first_name': firstName,
         'last_name': lastName,
         'middle_name': middleName,
+        'branch_id': branchId,
         'phone': phone,
         'email': email,
         'address': address,

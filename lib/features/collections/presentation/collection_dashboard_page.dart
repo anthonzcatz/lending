@@ -12,6 +12,7 @@ import 'package:lending_app/core/widgets/app_charts.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
 import '../../../core/widgets/app_skeleton.dart';
+import 'package:lending_app/features/auth/application/auth_controller.dart';
 import 'package:lending_app/features/collections/application/collection_providers.dart';
 import 'package:lending_app/shared/models/analytics.dart';
 
@@ -25,6 +26,8 @@ class CollectionDashboardPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final data = ref.watch(collectionDashboardProvider);
+    final canRecordPayments =
+        ref.watch(authControllerProvider).user?.can('payments.record') ?? false;
     final layout = layoutClassFor(MediaQuery.sizeOf(context).width);
     final kpiColumns = switch (layout) {
       LayoutClass.compact => 2,
@@ -37,7 +40,7 @@ class CollectionDashboardPage extends ConsumerWidget {
     return AppPageScaffold(
       title: 'Collections',
       showBack: false,
-      floatingAction: compactLayout
+      floatingAction: compactLayout && canRecordPayments
           ? FloatingActionButton.extended(
               onPressed: () => context.push(Routes.recordPayment),
               icon: const Icon(Icons.add_card_outlined, size: 20),
@@ -59,6 +62,7 @@ class CollectionDashboardPage extends ConsumerWidget {
           data: d,
           kpiColumns: kpiColumns,
           compact: layout == LayoutClass.compact,
+          canRecordPayments: canRecordPayments,
         ),
       ),
     );
@@ -70,11 +74,13 @@ class _Body extends StatelessWidget {
     required this.data,
     required this.kpiColumns,
     required this.compact,
+    required this.canRecordPayments,
   });
 
   final DashboardData data;
   final int kpiColumns;
   final bool compact;
+  final bool canRecordPayments;
 
   KpiMetric? _kpi(List<String> keys) {
     for (final key in keys) {
@@ -200,7 +206,7 @@ class _Body extends StatelessWidget {
 
         // ── Primary action — inline on wide layouts; on compact the
         // scaffold FAB carries it so collectors never scroll for it ──
-        if (!compact) ...[
+        if (!compact && canRecordPayments) ...[
           AppPrimaryButton(
             label: 'Record payment',
             icon: Icons.add_card_outlined,

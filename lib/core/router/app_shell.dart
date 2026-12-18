@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../theme/app_dimensions.dart';
+import '../widgets/realtime_sync.dart';
 import '../theme/app_spacing.dart';
 
 /// Adaptive primary navigation shell (§B3, adaptive layout):
@@ -58,7 +59,7 @@ class _CompactShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: shell,
+      body: RealtimeSync(child: shell),
       bottomNavigationBar: NavigationBar(
         selectedIndex: shell.currentIndex,
         onDestinationSelected: onSelect,
@@ -93,7 +94,7 @@ class _RailShell extends StatelessWidget {
             ],
           ),
           const VerticalDivider(width: 1),
-          Expanded(child: shell),
+          Expanded(child: RealtimeSync(child: shell)),
         ],
       ),
     );
@@ -154,7 +155,7 @@ class _SidebarShell extends StatelessWidget {
             ),
           ),
           const VerticalDivider(width: 1),
-          Expanded(child: shell),
+          Expanded(child: RealtimeSync(child: shell)),
         ],
       ),
     );

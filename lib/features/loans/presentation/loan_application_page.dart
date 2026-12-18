@@ -25,10 +25,11 @@ import 'package:lending_app/shared/models/loan.dart';
 /// Confirmation dialog before posting, duplicate-submit prevention
 /// and unsaved-change guard per spec.
 class LoanApplicationPage extends ConsumerStatefulWidget {
-  const LoanApplicationPage({super.key, this.borrowerId});
+  const LoanApplicationPage({super.key, this.borrowerId, this.productId});
 
   /// Optional borrower preselect (e.g. from the borrower detail page).
   final int? borrowerId;
+  final int? productId;
 
   @override
   ConsumerState<LoanApplicationPage> createState() =>
@@ -70,6 +71,7 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
       releaseDate: today,
       monthlyDay: today.day,
     );
+    _productId = widget.productId;
     _amount.addListener(() => _dirty = true);
     if (widget.borrowerId != null) _loadPreselectedBorrower();
   }
@@ -221,12 +223,19 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
   @override
   Widget build(BuildContext context) {
     final products = ref.watch(loanProductsProvider);
-    final productItems = products.value?.items ?? const <LoanProduct>[];
+    final productItems = (products.value?.items ?? const <LoanProduct>[])
+        .where((product) => product.isActive)
+        .toList();
     // Resolve the selection against the currently loaded list so the
     // dropdown value is always one of its items.
     final product = _productId == null
         ? null
         : productItems.where((p) => p.id == _productId).firstOrNull;
+    final termOptions = {
+      ..._termOptions,
+      if (product != null) product.termMonths,
+      ?_term,
+    }.toList()..sort();
 
     return PopScope(
       canPop: !_dirty,
@@ -335,7 +344,7 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
                   setState(() {
                     _productId = p?.id;
                     _dirty = true;
-                    if (p != null && _termOptions.contains(p.termMonths)) {
+                    if (p != null) {
                       _term = p.termMonths;
                     }
                   });
@@ -353,7 +362,9 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
                 controller: _amount,
                 hint: product == null
                     ? 'Amount'
-                    : '${Formatters.peso(product.minAmount, showCents: false)} \u2013 ${Formatters.peso(product.maxAmount, showCents: false)}',
+                    : product.maxAmount > 0
+                    ? '${Formatters.peso(product.minAmount, showCents: false)} – ${Formatters.peso(product.maxAmount, showCents: false)}'
+                    : 'From ${Formatters.peso(product.minAmount, showCents: false)}',
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
@@ -361,7 +372,9 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
                 validator: (v) => Validators.amount(
                   v,
                   min: product?.minAmount,
-                  max: product?.maxAmount,
+                  max: product != null && product.maxAmount > 0
+                      ? product.maxAmount
+                      : null,
                 ),
               ),
               const SizedBox(height: AppSpacing.lg),
@@ -370,11 +383,12 @@ class _LoanApplicationPageState extends ConsumerState<LoanApplicationPage> {
                 required: true,
                 value: _term,
                 hint: 'Select term',
-                items: const [
-                  DropdownMenuItem(value: 6, child: Text('6 months')),
-                  DropdownMenuItem(value: 12, child: Text('12 months')),
-                  DropdownMenuItem(value: 18, child: Text('18 months')),
-                  DropdownMenuItem(value: 24, child: Text('24 months')),
+                items: [
+                  for (final months in termOptions)
+                    DropdownMenuItem(
+                      value: months,
+                      child: Text('$months months'),
+                    ),
                 ],
                 onChanged: (v) => setState(() {
                   _term = v;

@@ -1,9 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lending_app/features/auth/application/auth_controller.dart';
 import 'package:lending_app/features/loans/application/loan_providers.dart';
 import 'package:lending_app/features/loans/presentation/loan_schedule_page.dart';
 import 'package:lending_app/shared/models/loan.dart';
+import 'package:lending_app/shared/models/user.dart';
+
+class _CollectorAuthController extends AuthController {
+  @override
+  AuthState build() => const AuthState(
+    status: AuthStatus.authenticated,
+    user: AppUser(
+      id: 1,
+      name: 'Collector',
+      email: 'collector@example.com',
+      role: 'collector',
+      permissions: ['payments.record'],
+    ),
+  );
+}
 
 void main() {
   testWidgets(
@@ -46,6 +62,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            authControllerProvider.overrideWith(_CollectorAuthController.new),
             loanScheduleProvider(7).overrideWith((ref) async => rows),
           ],
           child: const MaterialApp(home: LoanSchedulePage(loanId: 7)),

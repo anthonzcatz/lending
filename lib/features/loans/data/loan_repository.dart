@@ -33,10 +33,16 @@ class LoanRepository {
     );
   }
 
-  Future<Paginated<LoanProduct>> products({int page = 1}) async {
+  Future<Paginated<LoanProduct>> products({
+    int page = 1,
+    bool includeInactive = false,
+  }) async {
     final res = await _ref
         .read(apiClientProvider)
-        .get('/loan-products', query: {'page': page});
+        .get(
+          '/loan-products',
+          query: {'page': page, if (includeInactive) 'include_inactive': 1},
+        );
     return Paginated.fromJson(
       Map<String, dynamic>.from(res as Map? ?? const {}),
       LoanProduct.fromJson,
@@ -49,6 +55,24 @@ class LoanRepository {
       Map<String, dynamic>.from(
         (res as Map?)?['data'] as Map? ?? res ?? const {},
       ),
+    );
+  }
+
+  Future<LoanProduct> createProduct(Map<String, dynamic> body) async {
+    final res = await _ref
+        .read(apiClientProvider)
+        .post('/loan-products', body: body);
+    return LoanProduct.fromJson(
+      Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? const {}),
+    );
+  }
+
+  Future<LoanProduct> updateProduct(int id, Map<String, dynamic> body) async {
+    final res = await _ref
+        .read(apiClientProvider)
+        .put('/loan-products/$id', body: body);
+    return LoanProduct.fromJson(
+      Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? const {}),
     );
   }
 
@@ -99,10 +123,22 @@ class LoanRepository {
         .toList();
   }
 
-  Future<Loan> settle(int id, {required double amount, String? method}) async {
+  Future<Loan> settle(
+    int id, {
+    required double amount,
+    String? method,
+    String? idempotencyKey,
+  }) async {
     final res = await _ref
         .read(apiClientProvider)
-        .post('/loans/$id/settle', body: {'amount': amount, 'method': ?method});
+        .post(
+          '/loans/$id/settle',
+          body: {
+            'amount': amount,
+            'method': ?method,
+            'idempotency_key': ?idempotencyKey,
+          },
+        );
     return Loan.fromJson(
       Map<String, dynamic>.from((res as Map?)?['data'] as Map? ?? const {}),
     );

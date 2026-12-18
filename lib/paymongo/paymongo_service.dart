@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'package:lending_app/paymongo/paymongo_keys.dart';
 import 'package:http/http.dart' as http;
 
 /// PayMongo QR Ph (dynamic QR) service.
@@ -28,27 +27,20 @@ class PaymongoService {
 
   static const String _baseUrl = 'https://api.paymongo.com/v1';
 
-  static const String secretKey = String.fromEnvironment(
-    'PAYMONGO_SECRET_KEY',
-    defaultValue: kPaymongoSecretKey,
-  );
-  static const String publicKey = String.fromEnvironment(
-    'PAYMONGO_PUBLIC_KEY',
-    defaultValue: kPaymongoPublicKey,
-  );
+  static const String secretKey = String.fromEnvironment('PAYMONGO_SECRET_KEY');
+  static const String publicKey = String.fromEnvironment('PAYMONGO_PUBLIC_KEY');
 
   final http.Client _client;
 
-  static bool get isConfigured =>
-      secretKey.isNotEmpty && publicKey.isNotEmpty;
+  static bool get isConfigured => secretKey.isNotEmpty && publicKey.isNotEmpty;
 
   static String _auth(String key) =>
       'Basic ${base64Encode(utf8.encode('$key:'))}';
 
   Map<String, String> _headers(String key) => <String, String>{
-        'Content-Type': 'application/json',
-        'Authorization': _auth(key),
-      };
+    'Content-Type': 'application/json',
+    'Authorization': _auth(key),
+  };
 
   Map<String, dynamic> _decode(http.Response res) {
     final Map<String, dynamic> body =
@@ -57,7 +49,7 @@ class PaymongoService {
       final List<dynamic>? errors = body['errors'] as List<dynamic>?;
       final String detail = errors != null && errors.isNotEmpty
           ? (errors.first as Map<String, dynamic>)['detail']?.toString() ??
-              res.body
+                res.body
           : res.body;
       throw PaymongoException(res.statusCode, detail);
     }
@@ -72,22 +64,23 @@ class PaymongoService {
     String currency = 'PHP',
     String? description,
   }) async {
-    final Map<String, dynamic> body = _decode(await _client.post(
-      Uri.parse('$_baseUrl/payment_intents'),
-      headers: _headers(secretKey),
-      body: jsonEncode(<String, dynamic>{
-        'data': <String, dynamic>{
-          'attributes': <String, dynamic>{
-            'amount': amountCentavos,
-            'currency': currency,
-            'payment_method_allowed': paymentMethodAllowed,
-            'description': ?description,
+    final Map<String, dynamic> body = _decode(
+      await _client.post(
+        Uri.parse('$_baseUrl/payment_intents'),
+        headers: _headers(secretKey),
+        body: jsonEncode(<String, dynamic>{
+          'data': <String, dynamic>{
+            'attributes': <String, dynamic>{
+              'amount': amountCentavos,
+              'currency': currency,
+              'payment_method_allowed': paymentMethodAllowed,
+              'description': ?description,
+            },
           },
-        },
-      }),
-    ));
-    final Map<String, dynamic> data =
-        body['data'] as Map<String, dynamic>;
+        }),
+      ),
+    );
+    final Map<String, dynamic> data = body['data'] as Map<String, dynamic>;
     final Map<String, dynamic> attrs =
         data['attributes'] as Map<String, dynamic>;
     return PaymongoPaymentIntent(
@@ -105,19 +98,21 @@ class PaymongoService {
     Map<String, String>? billing,
     int? expirySeconds,
   }) async {
-    final Map<String, dynamic> body = _decode(await _client.post(
-      Uri.parse('$_baseUrl/payment_methods'),
-      headers: _headers(publicKey),
-      body: jsonEncode(<String, dynamic>{
-        'data': <String, dynamic>{
-          'attributes': <String, dynamic>{
-            'type': type,
-            'expiry_seconds': ?expirySeconds,
-            'billing': ?billing,
+    final Map<String, dynamic> body = _decode(
+      await _client.post(
+        Uri.parse('$_baseUrl/payment_methods'),
+        headers: _headers(publicKey),
+        body: jsonEncode(<String, dynamic>{
+          'data': <String, dynamic>{
+            'attributes': <String, dynamic>{
+              'type': type,
+              'expiry_seconds': ?expirySeconds,
+              'billing': ?billing,
+            },
           },
-        },
-      }),
-    ));
+        }),
+      ),
+    );
     return (body['data'] as Map<String, dynamic>)['id'] as String;
   }
 
@@ -134,32 +129,34 @@ class PaymongoService {
     required String clientKey,
     String? returnUrl,
   }) async {
-    final Map<String, dynamic> body = _decode(await _client.post(
-      Uri.parse('$_baseUrl/payment_intents/$intentId/attach'),
-      headers: _headers(publicKey),
-      body: jsonEncode(<String, dynamic>{
-        'data': <String, dynamic>{
-          'attributes': <String, dynamic>{
-            'payment_method': paymentMethodId,
-            'client_key': clientKey,
-            'return_url': ?returnUrl,
+    final Map<String, dynamic> body = _decode(
+      await _client.post(
+        Uri.parse('$_baseUrl/payment_intents/$intentId/attach'),
+        headers: _headers(publicKey),
+        body: jsonEncode(<String, dynamic>{
+          'data': <String, dynamic>{
+            'attributes': <String, dynamic>{
+              'payment_method': paymentMethodId,
+              'client_key': clientKey,
+              'return_url': ?returnUrl,
+            },
           },
-        },
-      }),
-    ));
-    return PaymongoPaymentIntent.fromJson(
-        body['data'] as Map<String, dynamic>);
+        }),
+      ),
+    );
+    return PaymongoPaymentIntent.fromJson(body['data'] as Map<String, dynamic>);
   }
 
   /// Step 4 — poll the intent status (`awaiting_next_action`,
   /// `awaiting_payment_method`, `processing`, `succeeded`, ...).
   Future<PaymongoPaymentIntent> retrievePaymentIntent(String intentId) async {
-    final Map<String, dynamic> body = _decode(await _client.get(
-      Uri.parse('$_baseUrl/payment_intents/$intentId'),
-      headers: _headers(secretKey),
-    ));
-    return PaymongoPaymentIntent.fromJson(
-        body['data'] as Map<String, dynamic>);
+    final Map<String, dynamic> body = _decode(
+      await _client.get(
+        Uri.parse('$_baseUrl/payment_intents/$intentId'),
+        headers: _headers(secretKey),
+      ),
+    );
+    return PaymongoPaymentIntent.fromJson(body['data'] as Map<String, dynamic>);
   }
 
   /// Convenience: runs steps 1-3 and returns the intent whose
@@ -175,8 +172,9 @@ class PaymongoService {
       currency: currency,
       description: description,
     );
-    final String methodId =
-        await createQrPhPaymentMethod(expirySeconds: expirySeconds);
+    final String methodId = await createQrPhPaymentMethod(
+      expirySeconds: expirySeconds,
+    );
     return attachPaymentMethod(
       intentId: intent.id,
       paymentMethodId: methodId,

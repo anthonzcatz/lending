@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 /// Environment-driven application configuration.
 ///
 /// The API base URL is injected at build/run time (§A2 — never hardcode
@@ -16,6 +18,11 @@ abstract final class AppConfig {
 
   static String get apiBaseUrl {
     if (_definedBaseUrl.isNotEmpty) return _definedBaseUrl;
+    if (kReleaseMode) {
+      throw StateError(
+        'API_BASE_URL must be provided when building a release app.',
+      );
+    }
     return 'http://127.0.0.1:8000/api/v1';
   }
 

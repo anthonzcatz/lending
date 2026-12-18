@@ -8,6 +8,7 @@ import 'package:lending_app/core/widgets/app_badges.dart';
 import 'package:lending_app/core/widgets/app_cards.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
+import 'package:lending_app/features/auth/application/auth_controller.dart';
 import 'package:lending_app/features/loans/application/loan_providers.dart';
 import 'package:lending_app/features/loans/application/repayment_schedule_rules.dart';
 import 'package:lending_app/features/loans/presentation/loan_detail_actions.dart';
@@ -52,6 +53,7 @@ class _Body extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(authControllerProvider).user;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final schedule = ref.watch(loanScheduleProvider(loan.id));
@@ -297,43 +299,49 @@ class _Body extends ConsumerWidget {
               label: const Text('Schedule'),
               onPressed: () => context.push(Routes.loanSchedule(loan.id)),
             ),
-            ActionChip(
-              avatar: const Icon(Icons.payments_outlined, size: 16),
-              label: const Text('Record payment'),
-              onPressed: () =>
-                  context.push('${Routes.recordPayment}?loan=${loan.id}'),
-            ),
-            if (loan.status == 'pending')
+            if (user?.can('payments.record') ?? false)
+              ActionChip(
+                avatar: const Icon(Icons.payments_outlined, size: 16),
+                label: const Text('Record payment'),
+                onPressed: () =>
+                    context.push('${Routes.recordPayment}?loan=${loan.id}'),
+              ),
+            if (loan.status == 'pending' && (user?.can('loans.approve') ?? false))
               ActionChip(
                 avatar: const Icon(Icons.check_circle_outline, size: 16),
                 label: const Text('Approval'),
                 onPressed: () => context.push(Routes.loanApproval(loan.id)),
               ),
-            ActionChip(
-              avatar: const Icon(Icons.handshake_outlined, size: 16),
-              label: const Text('Settlement'),
-              onPressed: () => context.push(Routes.loanSettlement(loan.id)),
-            ),
-            ActionChip(
-              avatar: const Icon(Icons.autorenew, size: 16),
-              label: const Text('Restructure'),
-              onPressed: () => context.push(Routes.loanRestructure(loan.id)),
-            ),
-            if (loan.status == 'active' || loan.status == 'overdue') ...[
+            if (user?.can('loans.settle') ?? false)
               ActionChip(
                 avatar: const Icon(Icons.handshake_outlined, size: 16),
-                label: const Text('Log promise'),
-                onPressed: () => logPromise(context, ref, loan),
+                label: const Text('Settlement'),
+                onPressed: () => context.push(Routes.loanSettlement(loan.id)),
               ),
+            if (user?.can('loans.restructure') ?? false)
               ActionChip(
-                avatar: Icon(
-                  Icons.gpp_bad_outlined,
-                  size: 16,
-                  color: scheme.error,
-                ),
-                label: Text('Write off', style: TextStyle(color: scheme.error)),
-                onPressed: () => confirmWriteOff(context, ref, loan),
+                avatar: const Icon(Icons.autorenew, size: 16),
+                label: const Text('Restructure'),
+                onPressed: () => context.push(Routes.loanRestructure(loan.id)),
               ),
+            if (loan.status == 'active' || loan.status == 'overdue') ...[
+              if (user?.can('collections.manage') ?? false)
+                ActionChip(
+                  avatar: const Icon(Icons.handshake_outlined, size: 16),
+                  label: const Text('Log promise'),
+                  onPressed: () => logPromise(context, ref, loan),
+                ),
+              if (user?.can('loans.writeoff') ?? false)
+                ActionChip(
+                  avatar: Icon(
+                    Icons.gpp_bad_outlined,
+                    size: 16,
+                    color: scheme.error,
+                  ),
+                  label:
+                      Text('Write off', style: TextStyle(color: scheme.error)),
+                  onPressed: () => confirmWriteOff(context, ref, loan),
+                ),
             ],
             ActionChip(
               avatar: const Icon(Icons.person_outline, size: 16),

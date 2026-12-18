@@ -8,6 +8,7 @@ import 'package:lending_app/core/utils/formatters.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/schedule_installment_tile.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
+import 'package:lending_app/features/auth/application/auth_controller.dart';
 import 'package:lending_app/features/loans/application/loan_providers.dart';
 import 'package:lending_app/shared/models/loan.dart';
 import 'package:lending_app/shared/models/payment.dart';
@@ -21,6 +22,8 @@ class LoanSchedulePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final schedule = ref.watch(loanScheduleProvider(loanId));
+    final canRecordPayments =
+        ref.watch(authControllerProvider).user?.can('payments.record') ?? false;
     return AppPageScaffold(
       title: 'Loan schedule',
       scrollable: false,
@@ -54,6 +57,7 @@ class LoanSchedulePage extends ConsumerWidget {
                   : _ScheduleBody(
                       loanId: loanId,
                       rows: rows,
+                      canRecordPayments: canRecordPayments,
                       onRefresh: () async {
                         ref.invalidate(loanScheduleProvider(loanId));
                         await ref.read(loanScheduleProvider(loanId).future);
@@ -259,11 +263,13 @@ class _ScheduleBody extends StatefulWidget {
     required this.loanId,
     required this.rows,
     required this.onRefresh,
+    required this.canRecordPayments,
   });
 
   final int loanId;
   final List<LoanSchedule> rows;
   final Future<void> Function() onRefresh;
+  final bool canRecordPayments;
 
   @override
   State<_ScheduleBody> createState() => _ScheduleBodyState();
@@ -312,7 +318,9 @@ class _ScheduleBodyState extends State<_ScheduleBody>
   }
 
   List<LoanSchedule> get _paidRows {
-    final rows = widget.rows.where((row) => row.balance <= 0.005).toList();
+    final rows = widget.rows
+        .where((row) => row.balance <= 0.005 && !row.isRestructured)
+        .toList();
     rows.sort((a, b) => a.installmentNo.compareTo(b.installmentNo));
     return rows;
   }
@@ -410,15 +418,18 @@ class _ScheduleBodyState extends State<_ScheduleBody>
       1 => paidRows,
       _ => _allRows,
     };
-    final totalDue = widget.rows.fold<double>(
+    final activeRowsForTotals = widget.rows
+        .where((row) => !row.isRestructured)
+        .toList();
+    final totalDue = activeRowsForTotals.fold<double>(
       0,
       (sum, row) => sum + row.amountDue,
     );
-    final totalPaid = widget.rows.fold<double>(
+    final totalPaid = activeRowsForTotals.fold<double>(
       0,
       (sum, row) => sum + row.amountPaid,
     );
-    final totalBalance = widget.rows.fold<double>(
+    final totalBalance = activeRowsForTotals.fold<double>(
       0,
       (sum, row) => sum + row.balance,
     );
@@ -483,9 +494,9 @@ class _ScheduleBodyState extends State<_ScheduleBody>
                 _scheduleList(
                   context,
                   activeRows,
-                  selectable: _tabs.index == 0,
+                  selectable: widget.canRecordPayments && _tabs.index == 0,
                 ),
-                if (_tabs.index == 0) ...[
+                if (widget.canRecordPayments && _tabs.index == 0) ...[
                   const SizedBox(height: AppSpacing.lg),
                   Text(
                     'Select one or more pending installments. You can reduce each amount for a partial payment.',
@@ -498,7 +509,9 @@ class _ScheduleBodyState extends State<_ScheduleBody>
             ),
           ),
         ),
-        if (_tabs.index == 0 && _amountControllers.isNotEmpty)
+        if (widget.canRecordPayments &&
+            _tabs.index == 0 &&
+            _amountControllers.isNotEmpty)
           Container(
             decoration: BoxDecoration(
               color: scheme.surface,

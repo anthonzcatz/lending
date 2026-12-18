@@ -145,4 +145,10 @@ class AccountingRepository {
       (row) => row,
     );
   }
+  Future<void> reconcilePayment(int bankAccountId, int paymentId) async {
+    await _ref.read(apiClientProvider).post(
+      '/accounting/bank-accounts/$bankAccountId/reconciliation/$paymentId',
+    );
+  }
+
 }

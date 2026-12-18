@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:lending_app/core/providers/app_providers.dart';
 import 'package:lending_app/core/theme/app_dimensions.dart';
 import 'package:lending_app/core/theme/app_spacing.dart';
 import 'package:lending_app/core/utils/formatters.dart';
@@ -15,10 +16,12 @@ import 'package:lending_app/features/settings/data/settings_repository.dart';
 import 'package:lending_app/features/settings/presentation/user_form_dialogs.dart';
 import 'package:lending_app/shared/models/user.dart';
 
-final _userQueryProvider =
-    StateProvider.autoDispose<ListQuery>((ref) => const ListQuery());
+final _userQueryProvider = StateProvider.autoDispose<ListQuery>(
+  (ref) => const ListQuery(),
+);
 
 final _usersProvider = FutureProvider.autoDispose<Paginated<AppUser>>((ref) {
+  ref.watch(syncRevisionProvider);
   return ref
       .watch(settingsRepositoryProvider)
       .users(ref.watch(_userQueryProvider));
@@ -57,9 +60,8 @@ class UserManagementPage extends ConsumerWidget {
         children: [
           AppSearchField(
             hint: 'Search name or email',
-            onChanged: (v) => ref
-                .read(_userQueryProvider.notifier)
-                .state = query.copyWith(search: v, page: 1),
+            onChanged: (v) => ref.read(_userQueryProvider.notifier).state =
+                query.copyWith(search: v, page: 1),
           ),
           const SizedBox(height: AppSpacing.md),
           users.when(
@@ -92,12 +94,17 @@ class UserManagementPage extends ConsumerWidget {
                               _UserTile(
                                 user: page.items[i],
                                 onTap: () async {
-                                  final changed = await showModalBottomSheet<bool>(
-                                    context: context,
-                                    showDragHandle: true,
-                                    builder: (_) => UserActionsSheet(user: page.items[i]),
-                                  );
-                                  if (changed == true) ref.invalidate(_usersProvider);
+                                  final changed =
+                                      await showModalBottomSheet<bool>(
+                                        context: context,
+                                        showDragHandle: true,
+                                        builder: (_) => UserActionsSheet(
+                                          user: page.items[i],
+                                        ),
+                                      );
+                                  if (changed == true) {
+                                    ref.invalidate(_usersProvider);
+                                  }
                                 },
                               ),
                               if (i < page.items.length - 1)
@@ -111,9 +118,9 @@ class UserManagementPage extends ConsumerWidget {
                         lastPage: page.lastPage,
                         total: page.total,
                         perPage: page.perPage,
-                        onPageChanged: (p) => ref
-                            .read(_userQueryProvider.notifier)
-                            .state = query.copyWith(page: p),
+                        onPageChanged: (p) =>
+                            ref.read(_userQueryProvider.notifier).state = query
+                                .copyWith(page: p),
                       ),
                     ],
                   ),
@@ -152,62 +159,61 @@ class _UserTile extends StatelessWidget {
         ),
         child: Row(
           children: [
-          CircleAvatar(
-            radius: 20,
-            backgroundColor: scheme.primaryContainer,
-            child: Text(
-              initials,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: scheme.onPrimaryContainer,
+            CircleAvatar(
+              radius: 20,
+              backgroundColor: scheme.primaryContainer,
+              child: Text(
+                initials,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onPrimaryContainer,
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  user.name,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: user.disabled ? scheme.onSurfaceVariant : null,
-                    decoration:
-                        user.disabled ? TextDecoration.lineThrough : null,
+            const SizedBox(width: AppSpacing.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    user.name,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      color: user.disabled ? scheme.onSurfaceVariant : null,
+                      decoration: user.disabled
+                          ? TextDecoration.lineThrough
+                          : null,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  Text(
+                    user.email,
+                    style: theme.textTheme.labelMedium,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                AppStatusBadge(
+                  status: user.disabled ? 'inactive' : user.role,
+                  label: user.disabled
+                      ? 'Disabled'
+                      : Formatters.titleCase(user.role),
                 ),
-                Text(
-                  user.email,
-                  style: theme.textTheme.labelMedium,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                if (user.disabled) ...[
+                  const SizedBox(height: 2),
+                  Icon(Icons.block_outlined, size: 14, color: scheme.error),
+                ],
               ],
             ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              AppStatusBadge(
-                status: user.disabled ? 'inactive' : user.role,
-                label: user.disabled
-                    ? 'Disabled'
-                    : Formatters.titleCase(user.role),
-              ),
-              if (user.disabled) ...[
-                const SizedBox(height: 2),
-                Icon(Icons.block_outlined,
-                    size: 14, color: scheme.error),
-              ],
-            ],
-          ),
-        ],
+          ],
         ),
       ),
     );
   }
 }
-

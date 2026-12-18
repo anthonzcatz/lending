@@ -11,6 +11,7 @@ import 'package:lending_app/core/widgets/app_cards.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
 import 'package:lending_app/core/widgets/loan_payment_hero.dart';
+import 'package:lending_app/features/auth/application/auth_controller.dart';
 import 'package:lending_app/features/loans/application/loan_providers.dart';
 import 'package:lending_app/shared/models/loan.dart';
 import 'package:lending_app/shared/models/payment.dart';
@@ -56,6 +57,8 @@ class _Body extends ConsumerWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final schedule = ref.watch(loanScheduleProvider(loan.id));
+    final canRecordPayments =
+        ref.watch(authControllerProvider).user?.can('payments.record') ?? false;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -110,12 +113,13 @@ class _Body extends ConsumerWidget {
         const SizedBox(height: AppSpacing.lg),
 
         // ── Record payment ──────────────────────────────────────────
-        AppPrimaryButton(
-          label: 'Record payment',
-          icon: Icons.add_card_outlined,
-          expand: true,
-          onPressed: () => context.push(Routes.recordPaymentForLoan(loan.id)),
-        ),
+        if (canRecordPayments)
+          AppPrimaryButton(
+            label: 'Record payment',
+            icon: Icons.add_card_outlined,
+            expand: true,
+            onPressed: () => context.push(Routes.recordPaymentForLoan(loan.id)),
+          ),
         const SizedBox(height: AppSpacing.xxl),
 
         // ── Upcoming schedule ───────────────────────────────────────
@@ -156,7 +160,7 @@ class _Body extends ConsumerWidget {
               child: Column(
                 children: [
                   for (var i = 0; i < visible.length; i++) ...[
-                    _ScheduleRow(schedule: visible[i]),
+                    _ScheduleRow(schedule: visible[i], canRecordPayments: canRecordPayments),
                     if (i < visible.length - 1) const Divider(height: 1),
                   ],
                 ],
@@ -200,9 +204,10 @@ class _Body extends ConsumerWidget {
 }
 
 class _ScheduleRow extends StatelessWidget {
-  const _ScheduleRow({required this.schedule});
+  const _ScheduleRow({required this.schedule, required this.canRecordPayments});
 
   final LoanSchedule schedule;
+  final bool canRecordPayments;
 
   @override
   Widget build(BuildContext context) {
@@ -210,15 +215,17 @@ class _ScheduleRow extends StatelessWidget {
     final scheme = theme.colorScheme;
     final status = schedule.isOverdue ? 'overdue' : schedule.status;
     return InkWell(
-      onTap: () => context.push(
-        Routes.recordPaymentForLoan(schedule.loanId),
-        extra: [
-          SchedulePaymentAllocation(
-            scheduleId: schedule.id,
-            amount: schedule.balance,
-          ),
-        ],
-      ),
+      onTap: canRecordPayments
+          ? () => context.push(
+              Routes.recordPaymentForLoan(schedule.loanId),
+              extra: [
+                SchedulePaymentAllocation(
+                  scheduleId: schedule.id,
+                  amount: schedule.balance,
+                ),
+              ],
+            )
+          : null,
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.lg,
@@ -257,7 +264,8 @@ class _ScheduleRow extends StatelessWidget {
             const SizedBox(width: AppSpacing.sm),
             AppStatusBadge(status: status),
             const SizedBox(width: AppSpacing.xs),
-            Icon(Icons.add_card_outlined, size: 18, color: scheme.primary),
+            if (canRecordPayments)
+              Icon(Icons.add_card_outlined, size: 18, color: scheme.primary),
           ],
         ),
       ),

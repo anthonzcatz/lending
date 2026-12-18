@@ -30,6 +30,10 @@ class ApiClient {
   /// screens. Only fires for requests that carried a token.
   void Function()? onUnauthorized;
 
+  /// Fired when the server requires a password change before any other
+  /// operational endpoint may be used (HTTP 409).
+  void Function()? onPasswordChangeRequired;
+
   Uri _uri(String path, [Map<String, dynamic>? query]) {
     final q = query?.map(
       (key, value) => MapEntry(key, value?.toString() ?? ''),
@@ -174,6 +178,15 @@ class ApiClient {
 
     if (response.statusCode == 401 && _bearerToken != null) {
       onUnauthorized?.call();
+    }
+    if (response.statusCode == 403 &&
+        _bearerToken != null &&
+        body is Map<String, dynamic> &&
+        body['code'] == 'account_disabled') {
+      onUnauthorized?.call();
+    }
+    if (response.statusCode == 409 && _bearerToken != null) {
+      onPasswordChangeRequired?.call();
     }
 
     String message = 'Unexpected server error (${response.statusCode}).';

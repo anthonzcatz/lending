@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/providers/app_providers.dart';
 import '../../../shared/models/analytics.dart';
 import '../../../shared/models/organization.dart';
 import '../../analytics/data/analytics_repository.dart';
@@ -48,6 +49,7 @@ final dashboardFilterProvider =
 
 final dashboardDataProvider =
     FutureProvider.autoDispose<DashboardData>((ref) {
+  ref.watch(syncRevisionProvider);
   final filter = ref.watch(dashboardFilterProvider);
   return ref.watch(analyticsRepositoryProvider).dashboard(
         from: filter.fromIso,

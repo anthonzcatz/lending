@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:lending_app/core/providers/app_providers.dart';
+import 'package:lending_app/core/utils/validators.dart';
+
 import 'package:lending_app/core/theme/app_colors.dart';
 import 'package:lending_app/core/theme/app_spacing.dart';
 import 'package:lending_app/features/settings/data/settings_repository.dart';
 import 'package:lending_app/shared/models/user.dart';
 
 final _branchesProvider = FutureProvider.autoDispose((ref) {
+  ref.watch(syncRevisionProvider);
   return ref.watch(settingsRepositoryProvider).branches();
 });
 
@@ -23,10 +27,12 @@ class UserFormDialog extends ConsumerStatefulWidget {
 
 class _UserFormDialogState extends ConsumerState<UserFormDialog> {
   final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _name =
-      TextEditingController(text: widget.user?.name ?? '');
-  late final TextEditingController _email =
-      TextEditingController(text: widget.user?.email ?? '');
+  late final TextEditingController _name = TextEditingController(
+    text: widget.user?.name ?? '',
+  );
+  late final TextEditingController _email = TextEditingController(
+    text: widget.user?.email ?? '',
+  );
   final _password = TextEditingController();
   late String _role = widget.user?.role ?? 'collector';
   int? _branchId;
@@ -120,12 +126,11 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
                     controller: _password,
                     decoration: const InputDecoration(
                       labelText: 'Temporary password',
-                      helperText: 'Minimum 8 characters',
+                      helperText:
+                          'At least 8 characters with letters and numbers',
                     ),
                     obscureText: true,
-                    validator: (v) => (v == null || v.length < 8)
-                        ? 'Min. 8 characters'
-                        : null,
+                    validator: Validators.password,
                   ),
                 ],
                 const SizedBox(height: AppSpacing.md),
@@ -136,7 +141,9 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
                     DropdownMenuItem(value: 'admin', child: Text('Admin')),
                     DropdownMenuItem(value: 'manager', child: Text('Manager')),
                     DropdownMenuItem(
-                        value: 'collector', child: Text('Collector')),
+                      value: 'collector',
+                      child: Text('Collector'),
+                    ),
                     DropdownMenuItem(value: 'staff', child: Text('Staff')),
                   ],
                   onChanged: (v) => setState(() => _role = v ?? 'collector'),
@@ -145,14 +152,19 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
                   const SizedBox(height: AppSpacing.md),
                   DropdownButtonFormField<int?>(
                     initialValue: _branchId,
-                    decoration:
-                        const InputDecoration(labelText: 'Branch (optional)'),
+                    decoration: const InputDecoration(
+                      labelText: 'Branch (optional)',
+                    ),
                     items: [
                       const DropdownMenuItem<int?>(
-                          value: null, child: Text('No branch')),
+                        value: null,
+                        child: Text('No branch'),
+                      ),
                       for (final b in branches)
                         DropdownMenuItem<int?>(
-                            value: b.id, child: Text(b.name)),
+                          value: b.id,
+                          child: Text(b.name),
+                        ),
                     ],
                     onChanged: (v) => setState(() => _branchId = v),
                   ),
@@ -161,8 +173,9 @@ class _UserFormDialogState extends ConsumerState<UserFormDialog> {
                   const SizedBox(height: AppSpacing.md),
                   Text(
                     _error!,
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: theme.colorScheme.error),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
                   ),
                 ],
               ],
@@ -225,7 +238,11 @@ class _UserActionsSheetState extends ConsumerState<UserActionsSheet> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.sm),
+              AppSpacing.lg,
+              0,
+              AppSpacing.lg,
+              AppSpacing.sm,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -261,9 +278,11 @@ class _UserActionsSheetState extends ConsumerState<UserActionsSheet> {
                 builder: (_) => const _ResetPasswordDialog(),
               );
               if (password == null || password.isEmpty) return;
-              await _run(() => ref
-                  .read(settingsRepositoryProvider)
-                  .resetUserPassword(user.id, password));
+              await _run(
+                () => ref
+                    .read(settingsRepositoryProvider)
+                    .resetUserPassword(user.id, password),
+              );
             },
           ),
           ListTile(
@@ -271,15 +290,20 @@ class _UserActionsSheetState extends ConsumerState<UserActionsSheet> {
               user.disabled ? Icons.check_circle_outline : Icons.block_outlined,
               color: user.disabled ? AppColors.success : scheme.error,
             ),
-            title:
-                Text(user.disabled ? 'Re-enable account' : 'Disable account'),
-            subtitle: Text(user.disabled
-                ? 'Restore sign-in access'
-                : 'Sign-in blocked, sessions revoked'),
+            title: Text(
+              user.disabled ? 'Re-enable account' : 'Disable account',
+            ),
+            subtitle: Text(
+              user.disabled
+                  ? 'Restore sign-in access'
+                  : 'Sign-in blocked, sessions revoked',
+            ),
             enabled: !_busy,
-            onTap: () => _run(() => ref
-                .read(settingsRepositoryProvider)
-                .setUserDisabled(user.id, !user.disabled)),
+            onTap: () => _run(
+              () => ref
+                  .read(settingsRepositoryProvider)
+                  .setUserDisabled(user.id, !user.disabled),
+            ),
           ),
           const SizedBox(height: AppSpacing.md),
         ],
@@ -316,7 +340,7 @@ class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
           autofocus: true,
           decoration: const InputDecoration(
             labelText: 'New password',
-            helperText: 'Minimum 8 characters',
+            helperText: 'At least 8 characters with letters and numbers',
           ),
         ),
       ),
@@ -327,7 +351,7 @@ class _ResetPasswordDialogState extends State<_ResetPasswordDialog> {
         ),
         FilledButton(
           onPressed: () {
-            if (_controller.text.length >= 8) {
+            if (Validators.password(_controller.text) == null) {
               Navigator.of(context).pop(_controller.text);
             }
           },

@@ -7,6 +7,7 @@ import 'package:lending_app/core/utils/formatters.dart';
 import 'package:lending_app/core/widgets/app_badges.dart';
 import 'package:lending_app/core/widgets/app_page_scaffold.dart';
 import 'package:lending_app/core/widgets/app_states.dart';
+import 'package:lending_app/features/auth/application/auth_controller.dart';
 import 'package:lending_app/features/loans/application/loan_providers.dart';
 import 'package:lending_app/shared/models/loan.dart';
 
@@ -19,6 +20,10 @@ class LoanProductDetailPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final user = ref.watch(authControllerProvider).user;
+    final canCreateLoans = user?.can('loans.create') ?? false;
+    final canManageProducts =
+        user != null && user.hasCentralAccess && user.can('settings.manage');
     final detail = ref.watch(loanProductDetailProvider(productId));
     return AppPageScaffold(
       title: 'Loan product',
@@ -30,19 +35,28 @@ class LoanProductDetailPage extends ConsumerWidget {
         error: (e, _) => AppErrorState(
           message: e.toString(),
           height: 400,
-          onRetry: () =>
-              ref.invalidate(loanProductDetailProvider(productId)),
+          onRetry: () => ref.invalidate(loanProductDetailProvider(productId)),
         ),
-        data: (p) => _Body(product: p),
+        data: (p) => _Body(
+          product: p,
+          canCreateLoans: canCreateLoans,
+          canManageProducts: canManageProducts,
+        ),
       ),
     );
   }
 }
 
 class _Body extends StatelessWidget {
-  const _Body({required this.product});
+  const _Body({
+    required this.product,
+    required this.canCreateLoans,
+    required this.canManageProducts,
+  });
 
   final LoanProduct product;
+  final bool canCreateLoans;
+  final bool canManageProducts;
 
   @override
   Widget build(BuildContext context) {
@@ -76,10 +90,7 @@ class _Body extends StatelessWidget {
               ),
               const SizedBox(width: AppSpacing.lg),
               Expanded(
-                child: Text(
-                  product.name,
-                  style: theme.textTheme.headlineSmall,
-                ),
+                child: Text(product.name, style: theme.textTheme.headlineSmall),
               ),
               AppStatusBadge(
                 status: product.isActive ? 'active' : 'closed',
@@ -123,7 +134,9 @@ class _Body extends StatelessWidget {
               _row(
                 context,
                 'Maximum amount',
-                Formatters.peso(product.maxAmount),
+                product.maxAmount > 0
+                    ? Formatters.peso(product.maxAmount)
+                    : 'No maximum',
               ),
               _row(
                 context,
@@ -140,19 +153,32 @@ class _Body extends StatelessWidget {
           spacing: AppSpacing.sm,
           runSpacing: AppSpacing.sm,
           children: [
-            ActionChip(
-              avatar: const Icon(Icons.add_card_outlined, size: 16),
-              label: const Text('Apply with this product'),
-              onPressed: () => context.push(Routes.loanApply),
-            ),
+            if (canManageProducts)
+              ActionChip(
+                avatar: const Icon(Icons.edit_outlined, size: 16),
+                label: const Text('Edit product'),
+                onPressed: () =>
+                    context.push(Routes.loanProductEdit(product.id)),
+              ),
+            if (canCreateLoans && product.isActive)
+              ActionChip(
+                avatar: const Icon(Icons.add_card_outlined, size: 16),
+                label: const Text('Apply with this product'),
+                onPressed: () =>
+                    context.push('${Routes.loanApply}?product=${product.id}'),
+              ),
           ],
         ),
       ],
     );
   }
 
-  Widget _row(BuildContext context, String label, String value,
-      {bool emphasize = false}) {
+  Widget _row(
+    BuildContext context,
+    String label,
+    String value, {
+    bool emphasize = false,
+  }) {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),

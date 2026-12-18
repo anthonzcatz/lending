@@ -173,6 +173,8 @@ class LoanSchedule {
     this.interestDue = 0,
     this.amountPaid = 0,
     this.status = 'pending',
+    this.originalAmountDue,
+    this.restructuredAt,
   });
 
   factory LoanSchedule.fromJson(Map<String, dynamic> json) => LoanSchedule(
@@ -185,6 +187,10 @@ class LoanSchedule {
     interestDue: (json['interest_due'] as num?)?.toDouble() ?? 0,
     amountPaid: (json['amount_paid'] as num?)?.toDouble() ?? 0,
     status: json['status'] as String? ?? 'pending',
+    originalAmountDue: (json['original_amount_due'] as num?)?.toDouble(),
+    restructuredAt: json['restructured_at'] == null
+        ? null
+        : DateTime.tryParse(json['restructured_at'] as String),
   );
 
   final int id;
@@ -196,8 +202,14 @@ class LoanSchedule {
   final double interestDue;
   final double amountPaid;
   final String status;
+  final double? originalAmountDue;
+  final DateTime? restructuredAt;
 
   double get balance => amountDue - amountPaid;
+  bool get isRestructured => status == 'restructured' || restructuredAt != null;
   bool get isOverdue =>
-      balance > 0 && dueDate.isBefore(DateTime.now()) && status != 'paid';
+      balance > 0 &&
+      dueDate.isBefore(DateTime.now()) &&
+      status != 'paid' &&
+      !isRestructured;
 }

@@ -56,7 +56,7 @@ class AuthRepository {
       await storage.writeUserJson(jsonEncode(user.toJson()));
       return user;
     } on ApiException catch (e) {
-      if (e.isUnauthorized) {
+      if (e.isUnauthorized || e.isForbidden) {
         await storage.clear();
         client.setToken(null);
         return null;

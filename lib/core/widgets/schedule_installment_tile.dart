@@ -28,6 +28,7 @@ class ScheduleInstallmentTile extends StatelessWidget {
   final VoidCallback? onUseFullAmount;
 
   String get _status {
+    if (row.isRestructured) return 'restructured';
     if (row.balance <= 0.005) return 'paid';
     if (row.isOverdue) return 'overdue';
     if (row.amountPaid > 0.005) return 'partial';
@@ -74,12 +75,16 @@ class ScheduleInstallmentTile extends StatelessWidget {
                     horizontal: AppSpacing.sm,
                   ),
                   child: Icon(
-                    row.balance <= 0.005
+                    row.isRestructured
+                        ? Icons.alt_route_outlined
+                        : row.balance <= 0.005
                         ? Icons.check_circle_outline
                         : isOverdue
                         ? Icons.error_outline
                         : Icons.schedule_outlined,
-                    color: row.balance <= 0.005
+                    color: row.isRestructured
+                        ? scheme.onSurfaceVariant
+                        : row.balance <= 0.005
                         ? AppColors.successAccentFor(scheme.brightness)
                         : isOverdue
                         ? AppColors.dangerAccentFor(scheme.brightness)
@@ -119,7 +124,7 @@ class ScheduleInstallmentTile extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Scheduled ${Formatters.peso(row.amountDue)}',
+                        'Scheduled ${Formatters.peso(row.originalAmountDue ?? row.amountDue)}',
                         style: theme.textTheme.labelMedium,
                       ),
                       const SizedBox(height: AppSpacing.xxs),
