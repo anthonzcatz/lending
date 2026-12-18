@@ -361,7 +361,7 @@ class _FormCard extends StatelessWidget {
                   controller: password,
                   obscureText: obscure,
                   prefixIcon: Icons.lock_outline,
-                  validator: Validators.password,
+                  validator: Validators.loginPassword,
                   suffix: IconButton(
                     icon: Icon(
                       obscure

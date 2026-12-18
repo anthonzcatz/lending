@@ -31,6 +31,11 @@ reminders). On shared hosting, add a cron entry:
 * * * * * cd /home/<user>/api && php artisan schedule:run >> /dev/null 2>&1
 ```
 
+On Hostinger, verify that the cron PHP CLI matches or exceeds the required
+application PHP version. If the default `/usr/bin/php` is older, create the
+entry as a **Custom** cron job and use the versioned binary instead, for
+example `/opt/alt/php84/usr/bin/php` for PHP 8.4.
+
 If the plan limits cron to 15-minute granularity, a 15-minute interval
 is acceptable — the scheduled tasks are daily anyway.
 

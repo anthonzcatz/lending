@@ -110,13 +110,16 @@ cd ~/domains/lending-api.techfuxion.online/lending_api
 php artisan migrate --force
 ```
 
-Without SSH, use a temporary one-off hPanel cron job:
+Without SSH, use a temporary one-off hPanel cron job. Select **Custom**,
+not **PHP** — hPanel's PHP cron mode uses `/usr/bin/php`, which can be an
+older CLI version than the website. The production PHP 8.4 binary is
+`/opt/alt/php84/usr/bin/php`.
 
 1. hPanel → **Advanced → Cron Jobs** → create a custom cron job running
    every minute temporarily:
 
    ```sh
-   php /home/u843921121/domains/lending-api.techfuxion.online/lending_api/artisan migrate --force >> /home/u843921121/domains/lending-api.techfuxion.online/lending_api/storage/logs/migration-deploy.log 2>&1
+   /opt/alt/php84/usr/bin/php /home/u843921121/domains/lending-api.techfuxion.online/lending_api/artisan migrate --force >> /home/u843921121/domains/lending-api.techfuxion.online/lending_api/storage/logs/migration-deploy.log 2>&1
    ```
 
 2. Wait 2–3 minutes, then open
@@ -147,9 +150,12 @@ protective unique indexes.
 
 ## 7. Cron jobs (hPanel → Advanced → Cron Jobs)
 
+Create these as **Custom** cron jobs so the correct PHP 8.4 CLI binary is
+used:
+
 ```
-* * * * * php /home/u843921121/domains/lending-api.techfuxion.online/lending_api/artisan schedule:run >> /dev/null 2>&1
-*/5 * * * * php /home/u843921121/domains/lending-api.techfuxion.online/lending_api/artisan queue:work --stop-when-empty --max-time=240 >> /dev/null 2>&1
+* * * * * /opt/alt/php84/usr/bin/php /home/u843921121/domains/lending-api.techfuxion.online/lending_api/artisan schedule:run >> /dev/null 2>&1
+*/5 * * * * /opt/alt/php84/usr/bin/php /home/u843921121/domains/lending-api.techfuxion.online/lending_api/artisan queue:work --stop-when-empty --max-time=240 >> /dev/null 2>&1
 ```
 
 ## 8. Pointing the Flutter app
