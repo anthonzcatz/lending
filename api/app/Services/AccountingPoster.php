@@ -3,9 +3,14 @@
 namespace App\Services;
 
 use App\Models\Account;
+use App\Models\BankAccount;
+use App\Models\CapitalTransaction;
+use App\Models\Expense;
+use App\Models\Investor;
 use App\Models\JournalEntry;
 use App\Models\Loan;
 use App\Models\Payment;
+use App\Models\ProfitDistribution;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -28,6 +33,8 @@ class AccountingPoster
      */
     private const STANDARD_ACCOUNTS = [
         '1000' => ['Cash on hand', 'asset'],
+        '1005' => ['Bank clearing', 'asset'],
+        '1010' => ['Cash in bank', 'asset'],
         '1100' => ['Loans receivable', 'asset'],
         '2000' => ['Investor capital', 'equity'],
         '2100' => ['Customer overpayments', 'liability'],
@@ -35,6 +42,7 @@ class AccountingPoster
         '4000' => ['Interest income', 'income'],
         '4100' => ['Penalty income', 'income'],
         '4200' => ['Recovery income', 'income'],
+        '5000' => ['Operating expenses', 'expense'],
         '5100' => ['Bad debt expense', 'expense'],
     ];
 
@@ -61,17 +69,21 @@ class AccountingPoster
     public function postPayment(Payment $payment, Loan $loan, ?int $byUserId = null): void
     {
         $amount = (float) $payment->amount;
+        // Bank transfers are clearing receipts until reconciliation proves
+        // they reached a bank account. Other supported methods are treated
+        // as cash-equivalent collections in this cash-basis ledger.
+        $debitCode = $payment->method === 'bank_transfer' ? '1005' : '1000';
         if ($loan->status === 'written_off' || $loan->written_off_at !== null) {
-            $legs = [['1000', '4200', $amount]];
+            $legs = [[$debitCode, '4200', $amount]];
         } else {
             $legs = [];
-            $legs[] = ['1000', '1100', (float) $payment->principal_paid];
-            $legs[] = ['1000', '4000', (float) $payment->interest_paid];
-            $legs[] = ['1000', '4100', (float) $payment->penalty_paid];
+            $legs[] = [$debitCode, '1100', (float) $payment->principal_paid];
+            $legs[] = [$debitCode, '4000', (float) $payment->interest_paid];
+            $legs[] = [$debitCode, '4100', (float) $payment->penalty_paid];
             $excess = (float) ($payment->excess_amount ?? 0);
             if ($excess > 0) {
                 // Overpayment is a liability until applied or refunded.
-                $legs[] = ['1000', '2100', $excess];
+                $legs[] = [$debitCode, '2100', $excess];
             }
         }
         $this->post(
@@ -81,6 +93,27 @@ class AccountingPoster
             Payment::class,
             $payment->id,
             'payment',
+            $byUserId,
+        );
+    }
+
+    /**
+     * Move a cleared bank transfer out of clearing and into cash in
+     * bank. The entry shares the payment source so reversing the receipt
+     * automatically reverses this movement as well.
+     */
+    public function postBankReconciliation(
+        Payment $payment,
+        BankAccount $bankAccount,
+        ?int $byUserId = null,
+    ): void {
+        $this->post(
+            (int) $payment->organization_id,
+            "Bank reconciliation {$payment->receipt_no} — {$bankAccount->bank_name}",
+            [['1010', '1005', (float) $payment->amount]],
+            Payment::class,
+            $payment->id,
+            'bank-clearing',
             $byUserId,
         );
     }
@@ -98,7 +131,7 @@ class AccountingPoster
         foreach ($originals as $entry) {
             $reversal = JournalEntry::create([
                 'organization_id' => $entry->organization_id,
-                'entry_no' => $this->nextEntryNo((int) $entry->organization_id),
+                'entry_no' => app(DocumentNumberGenerator::class)->journalEntryNumber((int) $entry->organization_id),
                 'date' => now()->toDateString(),
                 'description' => "Reversal of {$entry->description}. Reason: {$reason}",
                 'debit_account_id' => $entry->credit_account_id,
@@ -115,11 +148,11 @@ class AccountingPoster
     }
 
     /** Reversal: invert every entry originally posted for the expense. */
-    public function postExpenseReversal(\App\Models\Expense $expense, string $reason, ?int $byUserId = null): void
+    public function postExpenseReversal(Expense $expense, string $reason, ?int $byUserId = null): void
     {
         $originals = JournalEntry::withoutGlobalScopes()
             ->where('organization_id', $expense->organization_id)
-            ->where('source_type', \App\Models\Expense::class)
+            ->where('source_type', Expense::class)
             ->where('source_id', $expense->id)
             ->where('status', 'posted')
             ->get();
@@ -127,7 +160,7 @@ class AccountingPoster
         foreach ($originals as $entry) {
             $reversal = JournalEntry::create([
                 'organization_id' => $entry->organization_id,
-                'entry_no' => $this->nextEntryNo((int) $entry->organization_id),
+                'entry_no' => app(DocumentNumberGenerator::class)->journalEntryNumber((int) $entry->organization_id),
                 'date' => now()->toDateString(),
                 'description' => "Reversal of {$entry->description}. Reason: {$reason}",
                 'debit_account_id' => $entry->credit_account_id,
@@ -135,7 +168,7 @@ class AccountingPoster
                 'amount' => $entry->amount,
                 'status' => 'posted',
                 'recorded_by' => $byUserId,
-                'source_type' => \App\Models\Expense::class,
+                'source_type' => Expense::class,
                 'source_id' => $expense->id,
             ]);
             $this->applyToBalances($reversal);
@@ -162,8 +195,8 @@ class AccountingPoster
      * capital. Withdrawal inverts it.
      */
     public function postCapitalTransaction(
-        \App\Models\CapitalTransaction $tx,
-        \App\Models\Investor $investor,
+        CapitalTransaction $tx,
+        Investor $investor,
         ?int $byUserId = null,
     ): void {
         $legs = $tx->type === 'withdrawal'
@@ -173,7 +206,7 @@ class AccountingPoster
             (int) $tx->organization_id,
             "Investor capital {$tx->type} — {$investor->name}",
             $legs,
-            \App\Models\CapitalTransaction::class,
+            CapitalTransaction::class,
             $tx->id,
             'capital',
             $byUserId,
@@ -182,15 +215,15 @@ class AccountingPoster
 
     /** Profit distribution payout: Dr Retained earnings / Cr Cash. */
     public function postProfitDistribution(
-        \App\Models\ProfitDistribution $distribution,
-        \App\Models\Investor $investor,
+        ProfitDistribution $distribution,
+        Investor $investor,
         ?int $byUserId = null,
     ): void {
         $this->post(
             (int) $distribution->organization_id,
             "Profit distribution {$distribution->period} — {$investor->name}",
             [['3000', '1000', (float) $distribution->amount]],
-            \App\Models\ProfitDistribution::class,
+            ProfitDistribution::class,
             $distribution->id,
             'distribution',
             $byUserId,
@@ -198,13 +231,13 @@ class AccountingPoster
     }
 
     /** Operating expense: Dr Operating expenses / Cr Cash. */
-    public function postExpense(\App\Models\Expense $expense, ?int $byUserId = null): void
+    public function postExpense(Expense $expense, ?int $byUserId = null): void
     {
         $this->post(
             (int) $expense->organization_id,
             "Expense — {$expense->description}",
             [['5000', '1000', (float) $expense->amount]],
-            \App\Models\Expense::class,
+            Expense::class,
             $expense->id,
             'expense',
             $byUserId,
@@ -257,7 +290,7 @@ class AccountingPoster
             }
             $entry = JournalEntry::create([
                 'organization_id' => $orgId,
-                'entry_no' => $this->nextEntryNo($orgId),
+                'entry_no' => app(DocumentNumberGenerator::class)->journalEntryNumber($orgId),
                 'date' => $date ?? now()->toDateString(),
                 'description' => "{$description} [{$tag}]",
                 'debit_account_id' => $this->account($orgId, $debitCode)->id,
@@ -276,17 +309,21 @@ class AccountingPoster
      * Debit increases asset/expense accounts and decreases the rest;
      * credit does the opposite.
      */
-    private function applyToBalances(JournalEntry $entry): void
+    public function applyToBalances(JournalEntry $entry): void
     {
         $debit = Account::withoutGlobalScopes()->find($entry->debit_account_id);
         $credit = Account::withoutGlobalScopes()->find($entry->credit_account_id);
         if ($debit) {
-            $sign = in_array($debit->type, ['asset', 'expense']) ? 1 : -1;
-            $debit->update(['balance' => round($debit->balance + $sign * $entry->amount, 2)]);
+            $increases = in_array($debit->type, ['asset', 'expense'], true);
+            Account::withoutGlobalScopes()
+                ->whereKey($debit->id)
+                ->{$increases ? 'increment' : 'decrement'}('balance', $entry->amount);
         }
         if ($credit) {
-            $sign = in_array($credit->type, ['asset', 'expense']) ? -1 : 1;
-            $credit->update(['balance' => round($credit->balance + $sign * $entry->amount, 2)]);
+            $increases = ! in_array($credit->type, ['asset', 'expense'], true);
+            Account::withoutGlobalScopes()
+                ->whereKey($credit->id)
+                ->{$increases ? 'increment' : 'decrement'}('balance', $entry->amount);
         }
     }
 
@@ -300,21 +337,26 @@ class AccountingPoster
             return $account;
         }
         [$name, $type] = self::STANDARD_ACCOUNTS[$code];
-        return Account::create([
+
+        DB::table('accounts')->insertOrIgnore([
             'organization_id' => $orgId,
             'code' => $code,
             'name' => $name,
             'type' => $type,
             'balance' => 0,
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
         ]);
-    }
 
-    private function nextEntryNo(int $orgId): string
-    {
-        $count = JournalEntry::withoutGlobalScopes()
+        $account = Account::withoutGlobalScopes()
             ->where('organization_id', $orgId)
-            ->lockForUpdate()
-            ->count() + 1;
-        return sprintf('JE-%06d', $count);
+            ->where('code', $code)
+            ->first();
+        if ($account === null) {
+            throw new \RuntimeException("Unable to provision chart account {$code}.");
+        }
+
+        return $account;
     }
 }

@@ -6,6 +6,7 @@ use App\Models\Loan;
 use App\Models\LoanSchedule;
 use App\Models\PenaltyAccrual;
 use Carbon\Carbon;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -71,16 +72,25 @@ class PenaltyService
             ? (float) $loan->penalty_rate
             : $settings['daily_rate'];
 
-        if ($rate <= 0) {
-            return ['accruals' => 0, 'amount' => 0.0];
-        }
-
         $totalAccrued = 0.0;
         $count = 0;
 
         DB::transaction(function () use ($loan, $date, $settings, $graceDays, $rate, &$totalAccrued, &$count) {
             $locked = Loan::withoutGlobalScopes()->lockForUpdate()->find($loan->id);
             if (! $locked || ! in_array($locked->status, ['active', 'overdue'])) {
+                return;
+            }
+
+            $hasOverdueInstallment = $locked->schedules()
+                ->whereColumn('amount_paid', '<', 'amount_due')
+                ->whereDate('due_date', '<', $date->toDateString())
+                ->exists();
+            $delinquencyStatus = $hasOverdueInstallment ? 'overdue' : 'active';
+            if ($locked->status !== $delinquencyStatus) {
+                $locked->update(['status' => $delinquencyStatus]);
+            }
+
+            if ($rate <= 0) {
                 return;
             }
 
@@ -162,17 +172,24 @@ class PenaltyService
             return [0, 0.0];
         }
 
-        PenaltyAccrual::withoutGlobalScopes()->insert([
-            'organization_id' => $loan->organization_id,
-            'loan_id' => $loan->id,
-            'loan_schedule_id' => $scheduleId,
-            'accrual_date' => $date->toDateString(),
-            'basis_amount' => $basisAmount,
-            'rate' => $rate,
-            'amount' => $amount,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        try {
+            PenaltyAccrual::withoutGlobalScopes()->insert([
+                'organization_id' => $loan->organization_id,
+                'loan_id' => $loan->id,
+                'loan_schedule_id' => $scheduleId,
+                'accrual_date' => $date->toDateString(),
+                'basis_amount' => $basisAmount,
+                'rate' => $rate,
+                'amount' => $amount,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        } catch (QueryException $exception) {
+            if (($exception->errorInfo[0] ?? null) === '23000') {
+                return [0, 0.0];
+            }
+            throw $exception;
+        }
 
         $loan->outstanding_penalty = round((float) $loan->outstanding_penalty + $amount, 2);
         $loan->save();

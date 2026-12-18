@@ -6,10 +6,15 @@ use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\Borrower;
 use App\Models\BorrowerDocument;
+use App\Models\Loan;
+use App\Models\Payment;
+use App\Services\DocumentNumberGenerator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class BorrowerController extends Controller
@@ -41,7 +46,7 @@ class BorrowerController extends Controller
         };
 
         return $query->orderBy($sort, $dir)
-            ->paginate((int) $request->integer('per_page', 20));
+            ->paginate($this->perPage($request, 20));
     }
 
     public function show(Borrower $borrower)
@@ -71,8 +76,25 @@ class BorrowerController extends Controller
             ],
         ]);
 
-        $data['reference_no'] = $this->nextReferenceNo();
-        $borrower = Borrower::create($data);
+        $branchRestriction = $request->user()->branchRestriction();
+        if ($branchRestriction !== null) {
+            if (
+                isset($data['branch_id'])
+                && (int) $data['branch_id'] !== $branchRestriction
+            ) {
+                throw ValidationException::withMessages([
+                    'branch_id' => ['You can only create borrowers for your assigned branch.'],
+                ]);
+            }
+            $data['branch_id'] = $branchRestriction;
+        }
+
+        $borrower = DB::transaction(function () use ($data) {
+            $data['reference_no'] = app(DocumentNumberGenerator::class)
+                ->borrowerReference((int) auth()->user()->organization_id);
+
+            return Borrower::create($data);
+        });
         ActivityLog::record('borrower.created', 'borrower', $borrower->id);
 
         return response()->json(['data' => $borrower], 201);
@@ -90,13 +112,72 @@ class BorrowerController extends Controller
             'status' => ['sometimes', 'in:active,inactive,blacklisted'],
             'risk_level' => ['sometimes', 'in:normal,watch,blacklisted'],
             'notes' => ['nullable', 'string'],
+            'branch_id' => [
+                'nullable',
+                'integer',
+                Rule::exists('branches', 'id')->where(
+                    fn ($query) => $query->where(
+                        'organization_id',
+                        $request->user()->organization_id,
+                    ),
+                ),
+            ],
         ]);
 
+        $branchRestriction = $request->user()->branchRestriction();
+        if (
+            $branchRestriction !== null
+            && array_key_exists('branch_id', $data)
+            && (int) ($data['branch_id'] ?? 0) !== $branchRestriction
+        ) {
+            throw ValidationException::withMessages([
+                'branch_id' => ['You can only manage borrowers for your assigned branch.'],
+            ]);
+        }
+
         $riskBefore = $borrower->risk_level;
-        $borrower->update($data);
-        $meta = ['changes' => ActivityLog::diff($borrower) ?: null];
+        $before = $borrower->getAttributes();
+        $branchBefore = $borrower->branch_id === null ? null : (int) $borrower->branch_id;
+        $branchAfter = array_key_exists('branch_id', $data)
+            ? ($data['branch_id'] === null ? null : (int) $data['branch_id'])
+            : $branchBefore;
+        $branchChanged = $branchAfter !== $branchBefore;
+        $transferredLoans = 0;
+        $transferredPayments = 0;
+
+        DB::transaction(function () use (
+            $borrower,
+            $data,
+            $branchChanged,
+            $branchAfter,
+            &$transferredLoans,
+            &$transferredPayments,
+        ) {
+            $borrower->update($data);
+
+            if ($branchChanged) {
+                $transferredLoans = Loan::withoutGlobalScopes()
+                    ->where('organization_id', $borrower->organization_id)
+                    ->where('borrower_id', $borrower->id)
+                    ->update(['branch_id' => $branchAfter]);
+                $transferredPayments = Payment::withoutGlobalScopes()
+                    ->where('organization_id', $borrower->organization_id)
+                    ->where('borrower_id', $borrower->id)
+                    ->update(['branch_id' => $branchAfter]);
+            }
+        });
+
+        $meta = ['changes' => ActivityLog::diff($borrower, $before) ?: null];
         if (array_key_exists('risk_level', $data) && $borrower->risk_level !== $riskBefore) {
             $meta['risk_transition'] = ['from' => $riskBefore, 'to' => $borrower->risk_level];
+        }
+        if ($branchChanged) {
+            $meta['branch_transfer'] = [
+                'from' => $branchBefore,
+                'to' => $branchAfter,
+                'loans' => $transferredLoans,
+                'payments' => $transferredPayments,
+            ];
         }
         ActivityLog::record('borrower.updated', 'borrower', $borrower->id, array_filter($meta));
 
@@ -142,13 +223,19 @@ class BorrowerController extends Controller
 
     public function downloadDocument(BorrowerDocument $document): StreamedResponse
     {
-        $borrowerOrganizationId = Borrower::withoutGlobalScopes()
+        $borrower = Borrower::withoutGlobalScopes()
             ->whereKey($document->borrower_id)
-            ->value('organization_id');
+            ->first(['id', 'organization_id', 'branch_id']);
 
         abort_unless(
-            (int) $borrowerOrganizationId === (int) auth()->user()->organization_id,
-            403,
+            $borrower !== null
+                && (int) $borrower->organization_id === (int) auth()->user()->organization_id,
+            404,
+        );
+        $branchRestriction = auth()->user()->branchRestriction();
+        abort_unless(
+            $branchRestriction === null || (int) $borrower->branch_id === $branchRestriction,
+            404,
         );
 
         return Storage::disk('local')->download($document->path, $document->name);
@@ -158,7 +245,7 @@ class BorrowerController extends Controller
     {
         return $borrower->loans()
             ->latest()
-            ->paginate((int) $request->integer('per_page', 20));
+            ->paginate($this->perPage($request, 20));
     }
 
     public function payments(Request $request, Borrower $borrower)
@@ -166,16 +253,6 @@ class BorrowerController extends Controller
         return $borrower->payments()
             ->where('status', '!=', 'reversed')
             ->latest('paid_at')
-            ->paginate((int) $request->integer('per_page', 20));
-    }
-
-    private function nextReferenceNo(): string
-    {
-        $orgId = auth()->user()->organization_id;
-        $count = Borrower::withoutGlobalScopes()
-            ->where('organization_id', $orgId)
-            ->count() + 1;
-
-        return sprintf('BRW-%05d', $count);
+            ->paginate($this->perPage($request, 20));
     }
 }

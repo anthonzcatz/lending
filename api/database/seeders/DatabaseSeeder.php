@@ -41,7 +41,7 @@ class DatabaseSeeder extends Seeder
             'investors', 'journal_entries', 'accounts', 'loan_products',
             'loan_schedules', 'loans', 'organizations', 'payments', 'penalty_accruals',
             'promise_to_pays', 'profit_distributions', 'settings', 'users', 'notifications',
-            'personal_access_tokens',
+            'personal_access_tokens', 'document_counters', 'organization_sync_revisions',
         ] as $table) {
             DB::table($table)->truncate();
         }

@@ -3,11 +3,14 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Branch;
 use App\Models\Expense;
 use App\Models\Investor;
 use App\Models\Loan;
 use App\Models\Payment;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -22,17 +25,40 @@ class ReportController extends Controller
     {
         $from = $request->date('from') ?? now()->subDays(30);
         $to = $request->date('to') ?? now();
-        $branchId = $request->integer('branch_id');
+        $branchId = $this->scopedBranchId($request);
+
+        if ($type === 'investors') {
+            $this->requireUnrestrictedBranch($request, 'Investor reports');
+        }
 
         return match ($type) {
             'loans' => $this->loansReport($from, $to, $branchId),
             'collections' => $this->collectionsReport($from, $to, $branchId),
             'investors' => $this->investorsReport($from, $to),
             'financial' => $this->financialReport($from, $to, $branchId),
-            'profitability' => $this->profitabilityReport($from, $to),
+            'profitability' => $this->profitabilityReport($from, $to, $branchId),
             'par' => $this->parReport($branchId),
             default => abort(404, 'Unknown report type.'),
         };
+    }
+
+    private function scopedBranchId(Request $request): ?int
+    {
+        $restriction = $request->user()->branchRestriction();
+        if ($restriction !== null) {
+            return $restriction;
+        }
+
+        $branchId = $request->integer('branch_id') ?: null;
+        if ($branchId !== null) {
+            abort_unless(
+                Branch::query()->whereKey($branchId)->exists(),
+                422,
+                'Invalid branch filter.',
+            );
+        }
+
+        return $branchId;
     }
 
     /**
@@ -54,7 +80,9 @@ class ReportController extends Controller
 
         $rows = [];
         $buckets = ['current' => 0.0, '1-30' => 0.0, '31-60' => 0.0, '61-90' => 0.0, '90+' => 0.0];
-        $par30 = 0.0; $par60 = 0.0; $par90 = 0.0;
+        $par30 = 0.0;
+        $par60 = 0.0;
+        $par90 = 0.0;
 
         foreach ($loans as $loan) {
             $oldestUnpaid = $loan->schedules()
@@ -63,7 +91,7 @@ class ReportController extends Controller
                 ->min('due_date');
 
             $dpd = $oldestUnpaid
-                ? (int) abs(\Carbon\Carbon::parse($oldestUnpaid)->diffInDays(now()))
+                ? (int) abs(Carbon::parse($oldestUnpaid)->diffInDays(now()))
                 : 0;
 
             $bucket = match (true) {
@@ -76,9 +104,15 @@ class ReportController extends Controller
 
             $principal = (float) $loan->outstanding_principal;
             $buckets[$bucket] += $principal;
-            if ($dpd >= 30) $par30 += $principal;
-            if ($dpd >= 60) $par60 += $principal;
-            if ($dpd >= 90) $par90 += $principal;
+            if ($dpd >= 30) {
+                $par30 += $principal;
+            }
+            if ($dpd >= 60) {
+                $par60 += $principal;
+            }
+            if ($dpd >= 90) {
+                $par90 += $principal;
+            }
 
             $rows[] = [
                 'loan_no' => $loan->loan_no,
@@ -128,9 +162,18 @@ class ReportController extends Controller
             ]);
 
         $summary = [
-            'Total disbursed' => (float) Loan::whereBetween('created_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])->sum('principal'),
-            'Active loans' => Loan::where('status', 'active')->count(),
-            'Total outstanding' => (float) Loan::whereIn('status', ['active', 'overdue'])->selectRaw('COALESCE(SUM(outstanding_principal + outstanding_interest + outstanding_penalty),0) as t')->value('t'),
+            'Total disbursed' => (float) Loan::whereIn('status', ['active', 'overdue', 'settled', 'written_off'])
+                ->whereNotNull('disbursed_at')
+                ->whereBetween('disbursed_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])
+                ->when($branchId, fn ($query) => $query->where('branch_id', $branchId))
+                ->sum('principal'),
+            'Active loans' => Loan::whereIn('status', ['active', 'overdue'])
+                ->when($branchId, fn ($query) => $query->where('branch_id', $branchId))
+                ->count(),
+            'Total outstanding' => (float) Loan::whereIn('status', ['active', 'overdue'])
+                ->when($branchId, fn ($query) => $query->where('branch_id', $branchId))
+                ->selectRaw('COALESCE(SUM(outstanding_principal + outstanding_interest + outstanding_penalty),0) as t')
+                ->value('t'),
         ];
 
         return ['data' => ['summary' => $summary, 'rows' => $rows]];
@@ -156,11 +199,15 @@ class ReportController extends Controller
                 'penalty' => (float) $p->penalty_paid,
             ]);
 
+        $postedPayments = fn () => Payment::where('status', 'posted')
+            ->whereBetween('paid_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])
+            ->when($branchId, fn ($query) => $query->where('branch_id', $branchId));
+
         $summary = [
-            'Total collected' => (float) Payment::where('status', 'posted')->whereBetween('paid_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])->sum('amount'),
-            'Payments count' => Payment::where('status', 'posted')->whereBetween('paid_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])->count(),
-            'Interest collected' => (float) Payment::where('status', 'posted')->whereBetween('paid_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])->sum('interest_paid'),
-            'Penalties collected' => (float) Payment::where('status', 'posted')->whereBetween('paid_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])->sum('penalty_paid'),
+            'Total collected' => (float) $postedPayments()->sum('amount'),
+            'Payments count' => $postedPayments()->count(),
+            'Interest collected' => (float) $postedPayments()->sum('interest_paid'),
+            'Penalties collected' => (float) $postedPayments()->sum('penalty_paid'),
         ];
 
         return ['data' => ['summary' => $summary, 'rows' => $rows]];
@@ -180,7 +227,10 @@ class ReportController extends Controller
         $summary = [
             'Total capital' => (float) Investor::where('status', 'active')->sum('total_capital'),
             'Active investors' => Investor::where('status', 'active')->count(),
-            'Profit distributed' => (float) DB::table('profit_distributions')->sum('amount'),
+            'Profit distributed' => (float) DB::table('profit_distributions')
+                ->where('organization_id', auth()->user()->organization_id)
+                ->whereBetween('distributed_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])
+                ->sum('amount'),
         ];
 
         return ['data' => ['summary' => $summary, 'rows' => $rows]];
@@ -189,6 +239,7 @@ class ReportController extends Controller
     private function financialReport($from, $to, ?int $branchId)
     {
         $income = (float) Payment::where('status', 'posted')
+            ->when($branchId, fn ($query) => $query->where('branch_id', $branchId))
             ->whereBetween('paid_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])
             ->selectRaw('COALESCE(SUM(interest_paid + penalty_paid),0) as v')->value('v');
         $expenses = Expense::where('status', 'posted')
@@ -197,7 +248,7 @@ class ReportController extends Controller
             ->selectRaw('category, SUM(amount) as total')
             ->groupBy('category')->pluck('total', 'category');
 
-        $rows = new \Illuminate\Pagination\LengthAwarePaginator(
+        $rows = new LengthAwarePaginator(
             $expenses->map(fn ($v, $k) => [
                 'category' => $k, 'amount' => (float) $v,
             ])->values(),
@@ -215,10 +266,13 @@ class ReportController extends Controller
         return ['data' => ['summary' => $summary, 'rows' => $rows]];
     }
 
-    private function profitabilityReport($from, $to)
+    private function profitabilityReport($from, $to, ?int $branchId)
     {
-        $perProduct = Loan::leftJoin('loan_products', 'loan_products.id', '=', 'loans.loan_product_id')
-            ->whereBetween('loans.created_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])
+        $perProduct = Loan::when($branchId, fn ($query) => $query->where('loans.branch_id', $branchId))
+            ->leftJoin('loan_products', 'loan_products.id', '=', 'loans.loan_product_id')
+            ->whereIn('loans.status', ['active', 'overdue', 'settled', 'written_off'])
+            ->whereNotNull('loans.disbursed_at')
+            ->whereBetween('loans.disbursed_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()])
             ->selectRaw("COALESCE(loan_products.name,'Unassigned') as product")
             ->selectRaw('COUNT(*) as loans_count')
             ->selectRaw('SUM(loans.principal) as disbursed')
@@ -232,10 +286,14 @@ class ReportController extends Controller
                 'expected_interest' => (float) $r->expected_interest,
             ]);
 
+        $portfolio = Loan::when($branchId, fn ($query) => $query->where('branch_id', $branchId))
+            ->whereIn('status', ['active', 'overdue', 'settled', 'written_off'])
+            ->whereNotNull('disbursed_at')
+            ->whereBetween('disbursed_at', [$from->copy()->startOfDay(), $to->copy()->endOfDay()]);
         $summary = [
-            'Total disbursed' => (float) Loan::sum('principal'),
-            'Total expected interest' => (float) Loan::sum('interest_amount'),
-            'Portfolio size' => Loan::count(),
+            'Total disbursed' => (float) (clone $portfolio)->sum('principal'),
+            'Total expected interest' => (float) (clone $portfolio)->sum('interest_amount'),
+            'Portfolio size' => (clone $portfolio)->count(),
         ];
 
         return ['data' => ['summary' => $summary, 'rows' => $perProduct]];

@@ -19,12 +19,17 @@ class CollectionController extends Controller
     public function dashboard()
     {
         $today = now()->toDateString();
+        $branchRestriction = auth()->user()->branchRestriction();
 
         $dueToday = LoanSchedule::whereDate('due_date', $today)
             ->whereColumn('amount_paid', '<', 'amount_due')
             ->join('loans', 'loans.id', '=', 'loan_schedules.loan_id')
             ->where('loans.organization_id', auth()->user()->organization_id)
-            ->where('loans.status', 'active')
+            ->whereIn('loans.status', ['active', 'overdue'])
+            ->when(
+                $branchRestriction !== null,
+                fn ($query) => $query->where('loans.branch_id', $branchRestriction),
+            )
             ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(amount_due - amount_paid),0) as amt')
             ->first();
 
@@ -37,7 +42,11 @@ class CollectionController extends Controller
             ->whereColumn('amount_paid', '<', 'amount_due')
             ->join('loans', 'loans.id', '=', 'loan_schedules.loan_id')
             ->where('loans.organization_id', auth()->user()->organization_id)
-            ->where('loans.status', 'active')
+            ->whereIn('loans.status', ['active', 'overdue'])
+            ->when(
+                $branchRestriction !== null,
+                fn ($query) => $query->where('loans.branch_id', $branchRestriction),
+            )
             ->selectRaw('COUNT(DISTINCT loans.id) as cnt, COALESCE(SUM(amount_due - amount_paid),0) as amt')
             ->first();
 
@@ -79,6 +88,12 @@ class CollectionController extends Controller
     public function promises(Request $request)
     {
         $query = PromiseToPay::query()->with(['loan', 'borrower', 'creator']);
+        if (($branchRestriction = $request->user()->branchRestriction()) !== null) {
+            $query->whereHas(
+                'loan',
+                fn ($loanQuery) => $loanQuery->where('loans.branch_id', $branchRestriction),
+            );
+        }
 
         $status = $request->string('status')->trim()->toString() ?: 'open';
         if ($status !== 'all') {
@@ -94,7 +109,7 @@ class CollectionController extends Controller
         };
 
         return $query->orderBy('promised_date')
-            ->paginate((int) $request->integer('per_page', 20));
+            ->paginate($this->perPage($request, 20));
     }
 
     /**
@@ -103,11 +118,16 @@ class CollectionController extends Controller
     public function due(Request $request)
     {
         $today = now()->toDateString();
+        $daysOverdue = $this->daysOverdueExpression($today);
         $query = LoanSchedule::query()
             ->join('loans', 'loans.id', '=', 'loan_schedules.loan_id')
             ->join('borrowers', 'borrowers.id', '=', 'loans.borrower_id')
             ->where('loans.organization_id', $request->user()->organization_id)
-            ->where('loans.status', 'active')
+            ->whereIn('loans.status', ['active', 'overdue'])
+            ->when(
+                $request->user()->branchRestriction() !== null,
+                fn ($query) => $query->where('loans.branch_id', $request->user()->branchRestriction()),
+            )
             ->whereColumn('loan_schedules.amount_paid', '<', 'loan_schedules.amount_due')
             ->select([
                 'loan_schedules.id',
@@ -118,7 +138,7 @@ class CollectionController extends Controller
                 DB::raw("CONCAT(borrowers.first_name, ' ', borrowers.last_name) as borrower_name"),
                 'loan_schedules.due_date',
                 DB::raw('(loan_schedules.amount_due - loan_schedules.amount_paid) as amount_due'),
-                DB::raw("GREATEST(0, DATEDIFF('{$today}', loan_schedules.due_date)) as days_overdue"),
+                DB::raw("{$daysOverdue} as days_overdue"),
             ]);
 
         if ($search = $request->string('search')->trim()->toString()) {
@@ -136,7 +156,7 @@ class CollectionController extends Controller
         };
 
         return $query->orderBy('loan_schedules.due_date')
-            ->paginate((int) $request->integer('per_page', 20));
+            ->paginate($this->perPage($request, 20));
     }
 
     /**
@@ -145,11 +165,16 @@ class CollectionController extends Controller
     public function overdue(Request $request)
     {
         $today = now()->toDateString();
+        $daysOverdue = $this->daysOverdueExpression($today);
         $query = Loan::query()
             ->join('borrowers', 'borrowers.id', '=', 'loans.borrower_id')
             ->join('loan_schedules', 'loan_schedules.loan_id', '=', 'loans.id')
             ->where('loans.organization_id', $request->user()->organization_id)
-            ->where('loans.status', 'active')
+            ->whereIn('loans.status', ['active', 'overdue'])
+            ->when(
+                $request->user()->branchRestriction() !== null,
+                fn ($query) => $query->where('loans.branch_id', $request->user()->branchRestriction()),
+            )
             ->whereDate('loan_schedules.due_date', '<', $today)
             ->whereColumn('loan_schedules.amount_paid', '<', 'loan_schedules.amount_due')
             ->groupBy('loans.id', 'loans.loan_no', 'borrowers.first_name', 'borrowers.last_name')
@@ -158,7 +183,7 @@ class CollectionController extends Controller
                 'loans.loan_no',
                 DB::raw("CONCAT(borrowers.first_name, ' ', borrowers.last_name) as borrower_name"),
                 DB::raw('MIN(loan_schedules.due_date) as first_overdue'),
-                DB::raw("MAX(GREATEST(0, DATEDIFF('{$today}', loan_schedules.due_date))) as days_overdue"),
+                DB::raw("MAX({$daysOverdue}) as days_overdue"),
                 DB::raw('SUM(loan_schedules.amount_due - loan_schedules.amount_paid) as overdue_amount'),
             ]);
 
@@ -171,6 +196,19 @@ class CollectionController extends Controller
         }
 
         return $query->orderByDesc('days_overdue')
-            ->paginate((int) $request->integer('per_page', 20));
+            ->paginate($this->perPage($request, 20));
+    }
+
+    private function daysOverdueExpression(string $today): string
+    {
+        if (DB::getDriverName() === 'sqlite') {
+            return "CASE
+                WHEN julianday('{$today}') > julianday(loan_schedules.due_date)
+                THEN CAST(julianday('{$today}') - julianday(loan_schedules.due_date) AS INTEGER)
+                ELSE 0
+            END";
+        }
+
+        return "GREATEST(0, DATEDIFF('{$today}', loan_schedules.due_date))";
     }
 }

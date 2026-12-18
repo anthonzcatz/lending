@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 
 class UserManagementController extends Controller
@@ -19,7 +20,7 @@ class UserManagementController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'max:160', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:8'],
+            'password' => ['required', 'string', Password::min(8)->letters()->numbers()],
             'role' => ['required', 'in:admin,manager,collector,staff'],
             'branch_id' => [
                 'nullable',
@@ -31,6 +32,20 @@ class UserManagementController extends Controller
                 ),
             ],
         ]);
+
+        $branchRestriction = $request->user()->branchRestriction();
+        if ($branchRestriction !== null) {
+            if (
+                array_key_exists('branch_id', $data)
+                && $data['branch_id'] !== null
+                && (int) $data['branch_id'] !== $branchRestriction
+            ) {
+                throw ValidationException::withMessages([
+                    'branch_id' => ['You can only create users for your assigned branch.'],
+                ]);
+            }
+            $data['branch_id'] = $branchRestriction;
+        }
 
         $this->abortIfAdminManagementNotAllowed($request, null, $data['role']);
 
@@ -57,6 +72,7 @@ class UserManagementController extends Controller
     {
         $this->authorize($request);
         $this->abortOtherTenant($request, $user);
+        $this->abortOutsideBranchRestriction($request, $user);
 
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:120'],
@@ -73,6 +89,17 @@ class UserManagementController extends Controller
             ],
         ]);
 
+        $branchRestriction = $request->user()->branchRestriction();
+        if (
+            $branchRestriction !== null
+            && array_key_exists('branch_id', $data)
+            && (int) ($data['branch_id'] ?? 0) !== $branchRestriction
+        ) {
+            throw ValidationException::withMessages([
+                'branch_id' => ['You can only assign users to your assigned branch.'],
+            ]);
+        }
+
         $this->abortIfAdminManagementNotAllowed(
             $request,
             $user,
@@ -83,10 +110,11 @@ class UserManagementController extends Controller
             $this->abortIfLastAdmin($request, $user, 'demote');
         }
 
+        $before = $user->getAttributes();
         $user->update($data);
 
         ActivityLog::record('user.updated', 'user', $user->id, [
-            'changes' => ActivityLog::diff($user) ?: null,
+            'changes' => ActivityLog::diff($user, $before) ?: null,
         ]);
 
         return ['data' => $this->payload($user->fresh())];
@@ -96,6 +124,7 @@ class UserManagementController extends Controller
     {
         $this->authorize($request);
         $this->abortOtherTenant($request, $user);
+        $this->abortOutsideBranchRestriction($request, $user);
 
         $this->abortIfAdminManagementNotAllowed($request, $user);
 
@@ -131,11 +160,12 @@ class UserManagementController extends Controller
     {
         $this->authorize($request);
         $this->abortOtherTenant($request, $user);
+        $this->abortOutsideBranchRestriction($request, $user);
 
         $this->abortIfAdminManagementNotAllowed($request, $user);
 
         $data = $request->validate([
-            'password' => ['required', 'string', 'min:8'],
+            'password' => ['required', 'string', Password::min(8)->letters()->numbers()],
         ]);
 
         $user->update([
@@ -166,6 +196,15 @@ class UserManagementController extends Controller
     {
         abort_unless(
             $user->organization_id === $request->user()->organization_id,
+            404,
+        );
+    }
+
+    private function abortOutsideBranchRestriction(Request $request, User $user): void
+    {
+        $branchRestriction = $request->user()->branchRestriction();
+        abort_unless(
+            $branchRestriction === null || (int) $user->branch_id === $branchRestriction,
             404,
         );
     }

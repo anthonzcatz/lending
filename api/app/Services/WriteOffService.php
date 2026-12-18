@@ -22,6 +22,14 @@ class WriteOffService
             && (float) $loan->outstanding_penalty <= 0, 422, 'Loan has no outstanding balance to write off.');
 
         $loan = DB::transaction(function () use ($loan, $reason, $byUserId) {
+            $loan = Loan::query()
+                ->lockForUpdate()
+                ->findOrFail($loan->id);
+            abort_unless(in_array($loan->status, ['active', 'overdue']), 422, 'Only active or overdue loans can be written off.');
+            abort_if((float) $loan->outstanding_principal <= 0
+                && (float) $loan->outstanding_interest <= 0
+                && (float) $loan->outstanding_penalty <= 0, 422, 'Loan has no outstanding balance to write off.');
+
             app(AccountingPoster::class)->postWriteOff($loan, $byUserId);
 
             $loan->update([
@@ -57,6 +65,8 @@ class WriteOffService
                 $reason,
             ),
             loanId: $loan->id,
+            branchId: $loan->branch_id === null ? null : (int) $loan->branch_id,
+            permission: 'loans.view',
         );
 
         return $loan;

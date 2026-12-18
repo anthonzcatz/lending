@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Branch;
 use App\Services\LoanService;
 use App\Services\OpsNotifier;
 use App\Services\PaymentService;
@@ -75,6 +76,28 @@ class OpsNotificationTest extends TestCase
             (int) $organization->id,
             '2026-12-17',
         ));
+    }
+
+    public function test_operational_notifications_skip_disabled_users(): void
+    {
+        $organization = $this->makeOrganization();
+        $activeUser = $this->makeUser($organization);
+        $disabledUser = $this->makeUser($organization);
+        $disabledUser->update(['disabled_at' => now()]);
+
+        app(OpsNotifier::class)->notifyOrg(
+            (int) $organization->id,
+            'payment_posted',
+            'Payment posted',
+            'A payment was posted.',
+        );
+
+        $this->assertDatabaseHas('notifications', [
+            'notifiable_id' => $activeUser->id,
+        ]);
+        $this->assertDatabaseMissing('notifications', [
+            'notifiable_id' => $disabledUser->id,
+        ]);
     }
 
     public function test_payment_post_and_reversal_keep_the_allocation_waterfall_and_notify(): void
@@ -190,9 +213,10 @@ class OpsNotificationTest extends TestCase
         $approved = app(LoanService::class)->approve($loan, (int) $user->id);
         $this->assertSame('active', $approved->status);
 
-        app(LoanService::class)->settle($approved, 1100);
+        app(LoanService::class)->settle($approved, 1100, 'cash', (int) $user->id);
         $this->assertNotificationTypes($user->id, [
             'loan_approved',
+            'payment_posted',
             'loan_settled',
         ]);
     }
@@ -210,7 +234,15 @@ class OpsNotificationTest extends TestCase
             'outstanding_interest' => 100,
             'outstanding_penalty' => 20,
         ]);
-        $this->makeSchedule($loan);
+        $openSchedule = $this->makeSchedule($loan);
+        $paidSchedule = $this->makeSchedule($loan, [
+            'installment_no' => 2,
+            'amount_due' => 100,
+            'principal_due' => 90,
+            'interest_due' => 10,
+            'amount_paid' => 100,
+            'status' => 'paid',
+        ]);
 
         $restructured = app(LoanService::class)->restructure(
             $loan,
@@ -220,7 +252,82 @@ class OpsNotificationTest extends TestCase
         );
 
         $this->assertSame(20.0, (float) $restructured->outstanding_penalty);
-        $this->assertCount(2, $restructured->schedules);
+        $this->assertCount(4, $restructured->schedules);
+        $closed = $restructured->schedules->firstWhere('id', $openSchedule->id);
+        $this->assertSame('restructured', $closed->status);
+        $this->assertSame(1100.0, (float) $closed->original_amount_due);
+        $this->assertSame(0.0, (float) $closed->amount_due);
+        $preservedPaid = $restructured->schedules->firstWhere('id', $paidSchedule->id);
+        $this->assertSame('paid', $preservedPaid->status);
+        $this->assertSame(100.0, (float) $preservedPaid->amount_paid);
+        $newInstallments = $restructured->schedules
+            ->where('status', 'pending')
+            ->pluck('installment_no')
+            ->sort()
+            ->values()
+            ->all();
+        $this->assertSame([3, 4], $newInstallments);
+    }
+
+    public function test_due_digest_sends_one_org_wide_digest_to_central_users_and_branch_scoped_digest_to_collectors(): void
+    {
+        $organization = $this->makeOrganization();
+        $admin = $this->makeUser($organization, 'admin');
+        $branchA = Branch::withoutGlobalScopes()->create([
+            'organization_id' => $organization->id,
+            'name' => 'Branch A',
+            'is_main' => true,
+        ]);
+        $branchB = Branch::withoutGlobalScopes()->create([
+            'organization_id' => $organization->id,
+            'name' => 'Branch B',
+            'is_main' => false,
+        ]);
+        $collectorA = $this->makeUser($organization, 'collector');
+        $collectorA->update(['branch_id' => $branchA->id]);
+        $collectorB = $this->makeUser($organization, 'collector');
+        $collectorB->update(['branch_id' => $branchB->id]);
+
+        $borrower = $this->makeBorrower($organization);
+        $loanA = $this->makeLoan($organization, $borrower, [
+            'branch_id' => $branchA->id,
+        ]);
+        $this->makeSchedule($loanA, [
+            'due_date' => '2026-12-17',
+            'amount_due' => 100,
+        ]);
+        $loanB = $this->makeLoan($organization, $borrower, [
+            'branch_id' => $branchB->id,
+        ]);
+        $this->makeSchedule($loanB, [
+            'due_date' => '2026-12-17',
+            'amount_due' => 200,
+        ]);
+
+        $this->artisan('notifications:due-digest', ['--date' => '2026-12-17'])
+            ->assertSuccessful();
+
+        $payloadsFor = fn (int $userId) => DB::table('notifications')
+            ->where('notifiable_id', $userId)
+            ->pluck('data')
+            ->map(fn (string $data): array => json_decode(
+                $data,
+                true,
+                flags: JSON_THROW_ON_ERROR,
+            ))
+            ->where('type', 'due_reminder')
+            ->values();
+
+        $adminDigests = $payloadsFor((int) $admin->id);
+        $this->assertCount(1, $adminDigests);
+        $this->assertSame('org', $adminDigests[0]['digest_scope']);
+        $this->assertStringContainsString('₱300.00', $adminDigests[0]['body']);
+
+        $branchADigests = $payloadsFor((int) $collectorA->id);
+        $this->assertCount(1, $branchADigests);
+        $this->assertSame("branch:{$branchA->id}", $branchADigests[0]['digest_scope']);
+        $this->assertStringContainsString('₱100.00', $branchADigests[0]['body']);
+        $this->assertStringNotContainsString('₱200.00', $branchADigests[0]['body']);
     }
 
     public function test_due_digest_summarizes_due_amounts_and_only_early_overdue_loans_once(): void

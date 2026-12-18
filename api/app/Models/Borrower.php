@@ -2,13 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToBranch;
 use App\Models\Concerns\BelongsToOrganization;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Borrower extends Model
 {
-    use BelongsToOrganization;
+    use BelongsToBranch, BelongsToOrganization;
 
     protected $fillable = [
         'organization_id', 'branch_id', 'reference_no', 'first_name',
@@ -43,6 +44,7 @@ class Borrower extends Model
         if (isset($this->attributes['total_outstanding'])) {
             return (float) $this->attributes['total_outstanding'];
         }
+
         return (float) $this->loans()
             ->whereIn('status', ['active', 'overdue'])
             ->selectRaw('COALESCE(SUM(outstanding_principal + outstanding_interest + outstanding_penalty), 0) as total')

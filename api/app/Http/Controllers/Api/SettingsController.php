@@ -6,14 +6,18 @@ use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\Branch;
 use App\Models\User;
+use App\Services\SyncRevision;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 class SettingsController extends Controller
 {
     public function organization(Request $request)
     {
         $org = $request->user()->organization;
+
         return ['data' => [
             'name' => $org->name,
             'currency' => $org->currency,
@@ -30,6 +34,7 @@ class SettingsController extends Controller
     public function storeBranch(Request $request)
     {
         $this->authorizeSettings($request);
+        $this->requireUnrestrictedBranch($request, 'Branch settings');
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'],
@@ -41,6 +46,7 @@ class SettingsController extends Controller
                 Branch::where('organization_id', $request->user()->organization_id)
                     ->update(['is_main' => false]);
             }
+
             return Branch::create([
                 'organization_id' => $request->user()->organization_id,
                 'name' => $data['name'],
@@ -59,6 +65,7 @@ class SettingsController extends Controller
     public function updateBranch(Request $request, Branch $branch)
     {
         $this->authorizeSettings($request);
+        $this->requireUnrestrictedBranch($request, 'Branch settings');
         abort_unless(
             $branch->organization_id === $request->user()->organization_id,
             404,
@@ -89,10 +96,11 @@ class SettingsController extends Controller
     public function updateOrganization(Request $request)
     {
         $this->authorizeSettings($request);
+        $this->requireUnrestrictedBranch($request, 'Organization settings');
 
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:160'],
-            'timezone' => ['sometimes', 'string', 'max:64'],
+            'timezone' => ['sometimes', 'timezone'],
         ]);
 
         $org = $request->user()->organization;
@@ -119,6 +127,7 @@ class SettingsController extends Controller
     public function uploadLogo(Request $request)
     {
         $this->authorizeSettings($request);
+        $this->requireUnrestrictedBranch($request, 'Organization settings');
 
         $request->validate([
             'file' => ['required', 'image', 'mimes:png,jpg,jpeg,webp', 'max:2048'],
@@ -126,17 +135,17 @@ class SettingsController extends Controller
 
         $org = $request->user()->organization;
 
-        if ($org->logo_path) {
-            \Illuminate\Support\Facades\Storage::disk('local')->delete($org->logo_path);
-        }
-
+        $oldPath = $org->logo_path;
         $ext = $request->file('file')->getClientOriginalExtension();
         $path = $request->file('file')->storeAs(
             "org/{$org->id}",
-            'logo.' . strtolower($ext),
+            'logo.'.strtolower($ext),
             'local',
         );
         $org->update(['logo_path' => $path]);
+        if ($oldPath && $oldPath !== $path) {
+            Storage::disk('local')->delete($oldPath);
+        }
 
         ActivityLog::record('organization.logo_updated', 'organization', $org->id, [
             'size_bytes' => $request->file('file')->getSize(),
@@ -148,10 +157,11 @@ class SettingsController extends Controller
     public function removeLogo(Request $request)
     {
         $this->authorizeSettings($request);
+        $this->requireUnrestrictedBranch($request, 'Organization settings');
 
         $org = $request->user()->organization;
         if ($org->logo_path) {
-            \Illuminate\Support\Facades\Storage::disk('local')->delete($org->logo_path);
+            Storage::disk('local')->delete($org->logo_path);
             $org->update(['logo_path' => null]);
             ActivityLog::record('organization.logo_removed', 'organization', $org->id);
         }
@@ -168,7 +178,7 @@ class SettingsController extends Controller
         $org = $request->user()->organization;
         abort_unless($org->logo_path, 404);
 
-        $disk = \Illuminate\Support\Facades\Storage::disk('local');
+        $disk = Storage::disk('local');
         abort_unless($disk->exists($org->logo_path), 404);
 
         $ext = strtolower(pathinfo($org->logo_path, PATHINFO_EXTENSION));
@@ -184,6 +194,32 @@ class SettingsController extends Controller
             'Cache-Control' => 'private, max-age=300',
         ]);
     }
+
+    /**
+     * Strictly validated operational configuration. Settings that drive
+     * lending calculations must never accept arbitrary keys or types.
+     */
+    private const CONFIGURATION_RULES = [
+        'loan' => [
+            'default_term_months' => ['required', 'integer', 'min:1', 'max:120'],
+            'min_principal' => ['required', 'numeric', 'decimal:0,2', 'min:0'],
+            'max_principal' => ['required', 'numeric', 'decimal:0,2', 'min:0'],
+        ],
+        'interest' => [
+            'default_rate' => ['required', 'numeric', 'decimal:0,3', 'min:0', 'max:100'],
+            'computation_method' => ['required', 'in:flat,diminishing'],
+        ],
+        'penalty' => [
+            'daily_rate' => ['required', 'numeric', 'decimal:0,3', 'min:0', 'max:100'],
+            'grace_days' => ['required', 'integer', 'min:0', 'max:365'],
+            'cap_percent' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:1000'],
+            'basis' => ['required', 'in:installment,balance'],
+        ],
+        'discount' => [
+            'early_settlement_percent' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:100'],
+            'max_discount' => ['required', 'numeric', 'decimal:0,2', 'min:0'],
+        ],
+    ];
 
     private function authorizeSettings(Request $request): void
     {
@@ -202,15 +238,20 @@ class SettingsController extends Controller
             403,
         );
 
-        $query = User::where('organization_id', $request->user()->organization_id);
+        $query = User::where('organization_id', $request->user()->organization_id)
+            ->when(
+                $request->user()->branchRestriction() !== null,
+                fn ($users) => $users->where('branch_id', $request->user()->branchRestriction()),
+            );
         if ($search = $request->string('search')->trim()->toString()) {
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
                     ->orWhere('email', 'like', "%{$search}%");
             });
         }
+
         return $query->orderBy('name')
-            ->paginate((int) $request->integer('per_page', 20))
+            ->paginate($this->perPage($request, 20))
             ->through(fn (User $u) => [
                 'id' => $u->id,
                 'name' => $u->name,
@@ -237,22 +278,43 @@ class SettingsController extends Controller
 
     public function configuration(Request $request, string $section)
     {
+        $this->requireUnrestrictedBranch($request, 'Organization settings');
+        abort_unless(isset(self::CONFIGURATION_RULES[$section]), 404, 'Unknown settings section.');
         $row = DB::table('settings')
             ->where('organization_id', $request->user()->organization_id)
             ->where('section', $section)
             ->first();
-        return ['data' => $row ? (array) json_decode($row->values, true) : new \stdClass()];
+
+        return ['data' => $row ? (array) json_decode($row->values, true) : new \stdClass];
     }
 
     public function saveConfiguration(Request $request, string $section)
     {
+        $this->requireUnrestrictedBranch($request, 'Organization settings');
         abort_unless(
             in_array('*', $request->user()->resolvedPermissions())
                 || in_array('settings.manage', $request->user()->resolvedPermissions()),
             403,
         );
 
-        $values = $request->except(['_token']);
+        abort_unless(isset(self::CONFIGURATION_RULES[$section]), 404, 'Unknown settings section.');
+        $rules = self::CONFIGURATION_RULES[$section];
+        $values = $request->validate($rules);
+        $unknownKeys = array_diff(
+            array_keys($request->except(['_token'])),
+            array_keys($rules),
+        );
+        if ($unknownKeys !== []) {
+            throw ValidationException::withMessages([
+                'configuration' => ['Unsupported settings keys: '.implode(', ', $unknownKeys)],
+            ]);
+        }
+        if ($section === 'loan' && (float) $values['max_principal'] > 0 && (float) $values['max_principal'] < (float) $values['min_principal']) {
+            throw ValidationException::withMessages([
+                'max_principal' => ['Maximum principal must be zero (unlimited) or greater than the minimum principal.'],
+            ]);
+        }
+
         DB::table('settings')->updateOrInsert(
             [
                 'organization_id' => $request->user()->organization_id,
@@ -268,16 +330,20 @@ class SettingsController extends Controller
             'section' => $section,
             'values' => $values,
         ]);
+        SyncRevision::bump((int) $request->user()->organization_id);
+
         return ['message' => 'Configuration saved'];
     }
 
     public function subscription(Request $request)
     {
+        $this->requireUnrestrictedBranch($request, 'Subscription settings');
         $row = DB::table('settings')
             ->where('organization_id', $request->user()->organization_id)
             ->where('section', 'subscription')
             ->first();
         $values = $row ? (array) json_decode($row->values, true) : [];
+
         return ['data' => [
             'plan' => $values['plan'] ?? 'Starter',
             'status' => $values['status'] ?? 'active',

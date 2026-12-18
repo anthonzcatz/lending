@@ -6,13 +6,17 @@ use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\CapitalTransaction;
 use App\Models\Investor;
+use App\Services\AccountingPoster;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class InvestorController extends Controller
 {
     public function index(Request $request)
     {
+        $this->requireUnrestrictedBranch($request, 'Investor records');
         $query = Investor::query();
         if ($search = $request->string('search')->trim()->toString()) {
             $query->where(function ($q) use ($search) {
@@ -23,17 +27,21 @@ class InvestorController extends Controller
         if ($status = $request->string('status')->trim()->toString()) {
             $query->where('status', $status);
         }
+
         return $query->orderBy('name')
-            ->paginate((int) $request->integer('per_page', 20));
+            ->paginate($this->perPage($request, 20));
     }
 
-    public function show(Investor $investor)
+    public function show(Request $request, Investor $investor)
     {
+        $this->requireUnrestrictedBranch($request, 'Investor records');
+
         return ['data' => $investor];
     }
 
     public function store(Request $request)
     {
+        $this->requireUnrestrictedBranch($request, 'Investor records');
         $this->authorizeManage($request);
 
         $data = $request->validate([
@@ -61,6 +69,7 @@ class InvestorController extends Controller
 
     public function update(Request $request, Investor $investor)
     {
+        $this->requireUnrestrictedBranch($request, 'Investor records');
         $this->authorizeManage($request);
 
         $data = $request->validate([
@@ -70,10 +79,11 @@ class InvestorController extends Controller
             'status' => ['sometimes', 'in:active,inactive'],
         ]);
 
+        $before = $investor->getAttributes();
         $investor->update($data);
 
         ActivityLog::record('investor.updated', 'investor', $investor->id, [
-            'changes' => ActivityLog::diff($investor) ?: null,
+            'changes' => ActivityLog::diff($investor, $before) ?: null,
         ]);
 
         return ['data' => $investor->fresh()];
@@ -90,24 +100,45 @@ class InvestorController extends Controller
 
     public function capital(Request $request, Investor $investor)
     {
+        $this->requireUnrestrictedBranch($request, 'Investor records');
+
         return $investor->capitalTransactions()
             ->latest('transacted_at')
-            ->paginate((int) $request->integer('per_page', 20));
+            ->paginate($this->perPage($request, 20));
     }
 
     public function transact(Request $request, Investor $investor)
     {
+        $this->requireUnrestrictedBranch($request, 'Investor records');
         $data = $request->validate([
             'type' => ['required', 'in:contribution,withdrawal'],
-            'amount' => ['required', 'numeric', 'min:1'],
+            'amount' => ['required', 'numeric', 'decimal:0,2', 'min:1'],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
 
         $tx = DB::transaction(function () use ($investor, $data) {
+            $investors = Investor::withoutGlobalScopes()
+                ->where('organization_id', $investor->organization_id)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+            $investor = $investors->firstWhere('id', $investor->id);
+            abort_if($investor === null, 404);
+            if ($investor->status !== 'active') {
+                throw ValidationException::withMessages([
+                    'type' => ['Capital transactions are only allowed for active investors.'],
+                ]);
+            }
+
             $delta = $data['type'] === 'contribution' ? $data['amount'] : -$data['amount'];
-            $newCapital = max(0, $investor->total_capital + $delta);
+            $newCapital = round($investor->total_capital + $delta, 2);
+            if ($newCapital < 0) {
+                throw ValidationException::withMessages([
+                    'amount' => ["Withdrawal cannot exceed the investor's remaining capital."],
+                ]);
+            }
             $investor->update(['total_capital' => $newCapital]);
-            $this->refreshShares($investor->organization_id);
+            $this->refreshSharesFromLockedInvestors($investors);
 
             $tx = CapitalTransaction::create([
                 'investor_id' => $investor->id,
@@ -118,13 +149,14 @@ class InvestorController extends Controller
                 'recorded_by' => auth()->id(),
                 'notes' => $data['notes'] ?? null,
             ]);
-            app(\App\Services\AccountingPoster::class)
+            app(AccountingPoster::class)
                 ->postCapitalTransaction($tx, $investor, auth()->id());
-            ActivityLog::record('capital.' . $data['type'], 'investor', $investor->id, [
+            ActivityLog::record('capital.'.$data['type'], 'investor', $investor->id, [
                 'amount' => $data['amount'],
                 'new_total_capital' => $newCapital,
                 'notes' => $data['notes'] ?? null,
             ]);
+
             return $tx;
         });
 
@@ -136,6 +168,7 @@ class InvestorController extends Controller
      */
     public function statement(Request $request, Investor $investor)
     {
+        $this->requireUnrestrictedBranch($request, 'Investor records');
         $from = $request->date('from') ?? now()->startOfYear();
         $to = $request->date('to') ?? now();
 
@@ -170,6 +203,7 @@ class InvestorController extends Controller
         $lines = $lines->sortBy('date')->values()->map(function ($l) use (&$running) {
             $running += $l['credit'] - $l['debit'];
             $l['balance'] = round($running, 2);
+
             return $l;
         });
 
@@ -188,17 +222,20 @@ class InvestorController extends Controller
     }
 
     /**
-     * Recompute each investor's share percent from capital totals.
+     * Recompute each investor's share percent from the deterministically
+     * locked investor rows in the current transaction.
+     *
+     * @param  Collection<int, Investor>  $investors
      */
-    private function refreshShares(int $orgId): void
+    private function refreshSharesFromLockedInvestors(Collection $investors): void
     {
-        $total = Investor::where('organization_id', $orgId)
-            ->where('status', 'active')
-            ->sum('total_capital');
-        if ($total <= 0) return;
-
-        foreach (Investor::where('organization_id', $orgId)->where('status', 'active')->get() as $inv) {
-            $inv->update(['share_percent' => round($inv->total_capital / $total * 100, 3)]);
+        $activeInvestors = $investors->where('status', 'active')->values();
+        $total = (float) $activeInvestors->sum('total_capital');
+        foreach ($activeInvestors as $investor) {
+            $share = $total > 0
+                ? round((float) $investor->total_capital / $total * 100, 3)
+                : 0.0;
+            $investor->update(['share_percent' => $share]);
         }
     }
 }

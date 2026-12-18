@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Middleware\EnsureAccountUsable;
+use App\Http\Middleware\EnsurePermission;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -22,6 +24,11 @@ return Application::configure(basePath: dirname(__DIR__))
         // unauthenticated probes without a JSON Accept header crashed into
         // a 500 instead of a clean 401.
         $middleware->redirectGuestsTo(null);
+
+        $middleware->alias([
+            'account.usable' => EnsureAccountUsable::class,
+            'permission' => EnsurePermission::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

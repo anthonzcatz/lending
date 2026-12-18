@@ -16,7 +16,7 @@ class ActivityLog extends Model
      */
     private const SENSITIVE_KEYS = [
         'password', 'password_confirmation', 'current_password',
-        'token', 'access_token', 'api_token', 'secret', 'pin',
+        'token', 'access_token', 'api_token', 'api_key', 'secret', 'pin',
     ];
 
     protected $fillable = [
@@ -50,17 +50,21 @@ class ActivityLog extends Model
 
     /**
      * Build a before/after diff of a just-saved model's changed fields.
-     * Call after $model->save() — uses Eloquent's change tracking.
+     * Eloquent syncs the original state after save, so callers pass a
+     * snapshot captured before the update whenever accuracy matters.
+     *
+     * @param  array<string, mixed>|null  $before
      */
-    public static function diff(Model $model): array
+    public static function diff(Model $model, ?array $before = null): array
     {
+        $before ??= $model->getOriginal();
         $changes = [];
         foreach (array_keys($model->getChanges()) as $key) {
             if (in_array($key, ['updated_at', 'remember_token'], true)) {
                 continue;
             }
             $changes[$key] = [
-                'from' => $model->getOriginal($key),
+                'from' => $before[$key] ?? null,
                 'to' => $model->getAttribute($key),
             ];
         }
@@ -74,7 +78,13 @@ class ActivityLog extends Model
     public static function sanitize(array $data): array
     {
         foreach ($data as $key => $value) {
-            if (in_array(strtolower((string) $key), self::SENSITIVE_KEYS, true)) {
+            $normalizedKey = strtolower((string) $key);
+            $isSensitive = in_array($normalizedKey, self::SENSITIVE_KEYS, true)
+                || str_ends_with($normalizedKey, '_password')
+                || str_ends_with($normalizedKey, '_token')
+                || str_ends_with($normalizedKey, '_secret')
+                || str_ends_with($normalizedKey, '_key') && $normalizedKey !== 'idempotency_key';
+            if ($isSensitive) {
                 $data[$key] = '[redacted]';
             } elseif (is_array($value)) {
                 $data[$key] = static::sanitize($value);

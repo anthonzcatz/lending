@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\Expense;
+use App\Services\AccountingPoster;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class ExpenseController extends Controller
 {
@@ -22,8 +24,9 @@ class ExpenseController extends Controller
         if ($category = $request->string('category')->trim()->toString()) {
             $query->where('category', $category);
         }
+
         return $query->latest('date')
-            ->paginate((int) $request->integer('per_page', 20));
+            ->paginate($this->perPage($request, 20));
     }
 
     public function show(Expense $expense)
@@ -37,24 +40,26 @@ class ExpenseController extends Controller
 
         $data = $request->validate([
             'category' => ['required', 'string', 'max:48'],
-            'amount' => ['required', 'numeric', 'min:0.01'],
+            'amount' => ['required', 'numeric', 'decimal:0,2', 'min:0.01'],
             'date' => ['required', 'date'],
             'description' => ['nullable', 'string', 'max:255'],
             'vendor' => ['nullable', 'string', 'max:120'],
         ]);
 
-        $expense = \Illuminate\Support\Facades\DB::transaction(function () use ($data) {
+        $expense = DB::transaction(function () use ($data) {
             $expense = Expense::create([
                 ...$data,
                 'description' => $data['description'] ?? '',
                 'recorded_by' => auth()->id(),
+                'branch_id' => auth()->user()->branchRestriction(),
             ]);
-            app(\App\Services\AccountingPoster::class)->postExpense($expense, auth()->id());
+            app(AccountingPoster::class)->postExpense($expense, auth()->id());
             ActivityLog::record('expense.created', 'expense', $expense->id, [
                 'category' => $expense->category,
                 'amount' => $expense->amount,
                 'vendor' => $expense->vendor,
             ]);
+
             return $expense;
         });
 
@@ -77,9 +82,15 @@ class ExpenseController extends Controller
 
         abort_if($expense->status === 'voided', 422, 'Expense is already voided.');
 
-        \Illuminate\Support\Facades\DB::transaction(function () use ($expense, $data) {
+        DB::transaction(function () use ($expense, $data) {
+            $expense = Expense::query()
+                ->whereKey($expense->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+            abort_if($expense->status === 'voided', 422, 'Expense is already voided.');
+
             $expense->update(['status' => 'voided']);
-            app(\App\Services\AccountingPoster::class)
+            app(AccountingPoster::class)
                 ->postExpenseReversal($expense, $data['reason'], auth()->id());
             ActivityLog::record('expense.voided', 'expense', $expense->id, [
                 'amount' => $expense->amount,

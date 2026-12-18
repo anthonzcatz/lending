@@ -47,16 +47,17 @@ class User extends Authenticatable
                 'loans.view', 'loans.create', 'loans.approve', 'loans.settle', 'loans.restructure', 'loans.writeoff', 'audit.view',
                 'borrowers.view', 'borrowers.create', 'borrowers.edit',
                 'payments.view', 'payments.record', 'payments.reverse',
+                'collections.view', 'collections.manage',
                 'investors.view', 'investors.manage', 'accounting.view',
                 'accounting.manage', 'reports.view', 'settings.manage',
-                'users.manage', 'expenses.manage',
+                'users.manage', 'expenses.view', 'expenses.manage', 'dashboard.view',
             ],
             'collector' => [
                 'loans.view', 'borrowers.view', 'payments.view',
-                'payments.record', 'collections.view', 'collections.manage',
+                'payments.record', 'collections.view', 'collections.manage', 'dashboard.view',
             ],
             'staff' => [
-                'loans.view', 'borrowers.view', 'payments.view',
+                'loans.view', 'borrowers.view', 'payments.view', 'collections.view', 'dashboard.view',
             ],
         ];
     }
@@ -73,6 +74,46 @@ class User extends Authenticatable
             $roleMap[$this->role] ?? $roleMap['staff'],
             $custom,
         )));
+    }
+
+    public function isAdmin(): bool
+    {
+        return $this->role === 'admin';
+    }
+
+    public function hasPermission(string $permission): bool
+    {
+        $permissions = $this->resolvedPermissions();
+
+        return in_array('*', $permissions, true)
+            || in_array($permission, $permissions, true);
+    }
+
+    /**
+     * @param  array<int, string>  $permissions
+     */
+    public function hasAnyPermission(array $permissions): bool
+    {
+        foreach ($permissions as $permission) {
+            if ($this->hasPermission($permission)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Non-admin users assigned to a branch are restricted to that branch.
+     * Null means the user may access organization-wide data.
+     */
+    public function branchRestriction(): ?int
+    {
+        if ($this->isAdmin()) {
+            return null;
+        }
+
+        return $this->branch_id === null ? null : (int) $this->branch_id;
     }
 
     protected function casts(): array

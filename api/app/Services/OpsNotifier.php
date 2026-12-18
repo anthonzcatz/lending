@@ -25,11 +25,36 @@ class OpsNotifier
         ?int $loanId = null,
         ?int $paymentId = null,
         array $extra = [],
+        ?int $branchId = null,
+        ?string $permission = null,
+        bool $includeUnrestricted = true,
     ): void {
         try {
             $users = User::withoutGlobalScopes()
                 ->where('organization_id', $organizationId)
-                ->get();
+                ->whereNull('disabled_at')
+                ->where(function ($branchQuery) use ($branchId, $includeUnrestricted) {
+                    if ($branchId !== null && ! $includeUnrestricted) {
+                        $branchQuery->where('branch_id', $branchId);
+
+                        return;
+                    }
+
+                    $branchQuery->where(function ($central) {
+                        $central->where('role', 'admin')
+                            ->orWhereNull('branch_id');
+                    });
+                    if ($branchId !== null) {
+                        $branchQuery->orWhere('branch_id', $branchId);
+                    }
+                })
+                ->get()
+                ->when(
+                    $permission !== null,
+                    fn ($users) => $users->filter(
+                        fn (User $user) => $user->hasPermission($permission),
+                    ),
+                );
 
             if ($users->isEmpty()) {
                 return;
@@ -39,6 +64,7 @@ class OpsNotifier
                 $users,
                 new OpsNotification($type, $title, $body, $loanId, $paymentId, $extra),
             );
+            SyncRevision::bump($organizationId);
         } catch (Throwable $exception) {
             Log::error('Operational notification delivery failed.', [
                 'organization_id' => $organizationId,
@@ -55,6 +81,7 @@ class OpsNotifier
         string $type,
         int $organizationId,
         ?string $date = null,
+        ?string $digestScope = null,
     ): bool {
         $date ??= now()->toDateString();
         $userIds = User::withoutGlobalScopes()
@@ -70,6 +97,10 @@ class OpsNotifier
             ->whereIn('notifiable_id', $userIds)
             ->whereJsonContains('data->type', $type)
             ->whereJsonContains('data->date', $date)
+            ->when(
+                $digestScope !== null,
+                fn ($query) => $query->whereJsonContains('data->digest_scope', $digestScope),
+            )
             ->exists();
     }
 }

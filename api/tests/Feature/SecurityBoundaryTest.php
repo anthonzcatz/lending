@@ -4,8 +4,10 @@ namespace Tests\Feature;
 
 use App\Models\BankAccount;
 use App\Models\Branch;
+use App\Models\LoanProduct;
 use App\Models\Payment;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -201,5 +203,216 @@ class SecurityBoundaryTest extends TestCase
             'first_name' => 'Branch',
             'last_name' => 'Borrower',
         ]);
+    }
+
+    public function test_branch_restricted_users_only_access_operational_records_in_their_branch(): void
+    {
+        $organization = $this->makeOrganization();
+        $branchA = Branch::withoutGlobalScopes()->create([
+            'organization_id' => $organization->id,
+            'name' => 'Branch A',
+            'is_main' => true,
+        ]);
+        $branchB = Branch::withoutGlobalScopes()->create([
+            'organization_id' => $organization->id,
+            'name' => 'Branch B',
+            'is_main' => false,
+        ]);
+        $manager = $this->makeUser($organization, 'manager');
+        $manager->update(['branch_id' => $branchA->id]);
+
+        $borrowerA = $this->makeBorrower($organization);
+        $borrowerA->update(['branch_id' => $branchA->id, 'reference_no' => 'BRW-A']);
+        $borrowerB = $this->makeBorrower($organization);
+        $borrowerB->update(['branch_id' => $branchB->id, 'reference_no' => 'BRW-B']);
+        $loanA = $this->makeLoan($organization, $borrowerA, [
+            'branch_id' => $branchA->id,
+            'loan_no' => 'LN-A',
+        ]);
+        $loanB = $this->makeLoan($organization, $borrowerB, [
+            'branch_id' => $branchB->id,
+            'loan_no' => 'LN-B',
+        ]);
+        $product = LoanProduct::withoutGlobalScopes()->create([
+            'organization_id' => $organization->id,
+            'name' => 'Test Product',
+            'interest_rate' => 0,
+            'interest_type' => 'flat',
+            'term_months' => 1,
+            'min_amount' => 0,
+            'max_amount' => 0,
+            'penalty_rate' => 0,
+            'is_active' => true,
+        ]);
+
+        $paymentA = Payment::withoutGlobalScopes()->create([
+            'organization_id' => $organization->id,
+            'loan_id' => $loanA->id,
+            'borrower_id' => $borrowerA->id,
+            'branch_id' => $branchA->id,
+            'receipt_no' => 'RCPT-A',
+            'amount' => 100,
+            'method' => 'cash',
+            'status' => 'posted',
+            'paid_at' => now(),
+        ]);
+        $paymentB = Payment::withoutGlobalScopes()->create([
+            'organization_id' => $organization->id,
+            'loan_id' => $loanB->id,
+            'borrower_id' => $borrowerB->id,
+            'branch_id' => $branchB->id,
+            'receipt_no' => 'RCPT-B',
+            'amount' => 200,
+            'method' => 'cash',
+            'status' => 'posted',
+            'paid_at' => now(),
+        ]);
+
+        Sanctum::actingAs($manager);
+
+        $borrowers = $this->getJson('/api/v1/borrowers')->assertOk();
+        $this->assertSame(['BRW-A'], collect($borrowers->json('data'))->pluck('reference_no')->all());
+        $this->getJson("/api/v1/borrowers/{$borrowerB->id}")->assertNotFound();
+
+        $loans = $this->getJson('/api/v1/loans')->assertOk();
+        $this->assertSame(['LN-A'], collect($loans->json('data'))->pluck('loan_no')->all());
+        $this->getJson("/api/v1/loans/{$loanB->id}")->assertNotFound();
+
+        $payments = $this->getJson('/api/v1/payments')->assertOk();
+        $this->assertSame(['RCPT-A'], collect($payments->json('data'))->pluck('receipt_no')->all());
+        $this->getJson("/api/v1/payments/{$paymentB->id}")->assertNotFound();
+
+        $this->postJson('/api/v1/payments', [
+            'loan_id' => $loanB->id,
+            'amount' => 50,
+            'method' => 'cash',
+        ])->assertNotFound();
+
+        $this->postJson('/api/v1/loans', [
+            'borrower_id' => $borrowerB->id,
+            'loan_product_id' => $product->id,
+            'principal' => 1000,
+            'term_months' => 1,
+        ])->assertNotFound();
+    }
+
+    public function test_collector_can_use_operational_dashboard_without_financial_report_data(): void
+    {
+        $organization = $this->makeOrganization();
+        $collector = $this->makeUser($organization, 'collector');
+
+        Sanctum::actingAs($collector);
+        $response = $this->getJson('/api/v1/analytics/dashboard')->assertOk();
+        $keys = collect($response->json('data.kpis'))->pluck('key');
+        $chartKeys = collect($response->json('data.charts'))->pluck('key');
+
+        $this->assertTrue($keys->contains('expected_collections'));
+        $this->assertFalse($keys->contains('total_capital'));
+        $this->assertFalse($keys->contains('net_profit'));
+        $this->assertFalse($chartKeys->contains('income_vs_expenses'));
+
+        $this->getJson('/api/v1/analytics/charts/income_vs_expenses')->assertForbidden();
+        $this->getJson('/api/v1/reports/financial')->assertForbidden();
+    }
+
+    public function test_route_bound_records_from_other_organizations_are_not_found(): void
+    {
+        $organization = $this->makeOrganization('Own Lending');
+        $otherOrganization = $this->makeOrganization('Other Lending');
+        $user = $this->makeUser($organization);
+        $otherLoan = $this->makeLoan(
+            $otherOrganization,
+            $this->makeBorrower($otherOrganization),
+        );
+
+        Sanctum::actingAs($user);
+        $this->getJson("/api/v1/loans/{$otherLoan->id}")->assertNotFound();
+    }
+
+    public function test_branch_restricted_manager_cannot_access_central_financial_resources(): void
+    {
+        $organization = $this->makeOrganization();
+        $branch = Branch::withoutGlobalScopes()->create([
+            'organization_id' => $organization->id,
+            'name' => 'North Branch',
+            'is_main' => false,
+        ]);
+        $manager = $this->makeUser($organization, 'manager');
+        $manager->update(['branch_id' => $branch->id]);
+
+        Sanctum::actingAs($manager);
+        $this->getJson('/api/v1/investors')->assertForbidden();
+        $this->getJson('/api/v1/reports/investors')->assertForbidden();
+        $this->getJson('/api/v1/accounting/accounts')->assertForbidden();
+        $this->getJson('/api/v1/analytics/charts/branch_performance')->assertForbidden();
+        $this->postJson('/api/v1/branches', ['name' => 'Unauthorized Branch'])->assertForbidden();
+        $this->putJson('/api/v1/settings/organization', ['name' => 'Unauthorized Name'])->assertForbidden();
+        $this->getJson('/api/v1/settings/config/penalties')->assertForbidden();
+        $this->getJson('/api/v1/settings/subscription')->assertForbidden();
+
+        $dashboard = $this->getJson('/api/v1/analytics/dashboard')->assertOk();
+        $keys = collect($dashboard->json('data.kpis'))->pluck('key');
+        $this->assertFalse($keys->contains('total_capital'));
+        $this->assertFalse($keys->contains('available_cash'));
+        $this->assertTrue($keys->contains('net_profit'));
+    }
+
+    public function test_settings_configuration_is_strictly_validated(): void
+    {
+        $organization = $this->makeOrganization();
+        $manager = $this->makeUser($organization, 'manager');
+
+        Sanctum::actingAs($manager);
+        $this->putJson('/api/v1/settings/config/unknown', [
+            'anything' => 'value',
+        ])->assertNotFound();
+
+        $validPenaltySettings = [
+            'daily_rate' => 0.1,
+            'grace_days' => 3,
+            'cap_percent' => 25,
+            'basis' => 'balance',
+        ];
+        $this->putJson('/api/v1/settings/config/penalty', [
+            ...$validPenaltySettings,
+            'injected' => true,
+        ])->assertUnprocessable();
+        $this->putJson('/api/v1/settings/config/penalty', [
+            ...$validPenaltySettings,
+            'basis' => 'unsupported',
+        ])->assertUnprocessable();
+
+        $this->putJson('/api/v1/settings/config/penalty', $validPenaltySettings)
+            ->assertOk();
+
+        $stored = DB::table('settings')
+            ->where('organization_id', $organization->id)
+            ->where('section', 'penalty')
+            ->value('values');
+        $this->assertSame('balance', json_decode((string) $stored, true)['basis'] ?? null);
+    }
+
+    public function test_login_is_throttled_per_account_after_repeated_failures(): void
+    {
+        $organization = $this->makeOrganization();
+        $user = $this->makeUser($organization);
+        $user->update(['email' => 'throttle-target@example.com']);
+
+        for ($attempt = 0; $attempt < 5; $attempt++) {
+            $this->postJson('/api/v1/auth/login', [
+                'email' => 'throttle-target@example.com',
+                'password' => 'wrong-password',
+            ])->assertUnprocessable();
+        }
+
+        $response = $this->postJson('/api/v1/auth/login', [
+            'email' => 'throttle-target@example.com',
+            'password' => 'wrong-password',
+        ])->assertUnprocessable();
+
+        $this->assertStringContainsString(
+            'Too many login attempts',
+            (string) $response->json('message'),
+        );
     }
 }

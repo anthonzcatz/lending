@@ -20,13 +20,18 @@ class AuditLogController extends Controller
                 || in_array('audit.view', $request->user()->resolvedPermissions()),
             403,
         );
+        abort_unless(
+            $request->user()->branchRestriction() === null,
+            403,
+            'Organization audit logs are only available to users without a branch restriction.',
+        );
 
         $query = ActivityLog::query()
             ->with('user:id,name,email,role')
             ->latest('id');
 
         if ($module = $request->string('module')->trim()->toString()) {
-            $query->where('action', 'like', $module . '.%');
+            $query->where('action', 'like', $module.'.%');
         }
         if ($action = $request->string('action')->trim()->toString()) {
             $query->where('action', $action);
@@ -89,6 +94,11 @@ class AuditLogController extends Controller
             in_array('*', $request->user()->resolvedPermissions())
                 || in_array('audit.view', $request->user()->resolvedPermissions()),
             403,
+        );
+        abort_unless(
+            $request->user()->branchRestriction() === null,
+            403,
+            'Organization audit logs are only available to users without a branch restriction.',
         );
 
         $modules = ActivityLog::query()

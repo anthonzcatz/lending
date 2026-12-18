@@ -7,6 +7,9 @@ use App\Models\ActivityLog;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
@@ -19,8 +22,17 @@ class AuthController extends Controller
             'device_name' => ['nullable', 'string', 'max:64'],
         ]);
 
+        $throttleKey = 'login:'.Str::lower((string) $data['email']);
+        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
+            $seconds = RateLimiter::availableIn($throttleKey);
+            throw ValidationException::withMessages([
+                'email' => ["Too many login attempts. Try again in {$seconds} seconds."],
+            ]);
+        }
+
         $user = User::where('email', $data['email'])->first();
         if (! $user || ! Hash::check($data['password'], $user->password)) {
+            RateLimiter::hit($throttleKey, 600);
             ActivityLog::record('auth.login_failed', 'user', $user?->id, [
                 'email' => $data['email'],
                 'reason' => ! $user ? 'unknown_email' : 'wrong_password',
@@ -30,6 +42,7 @@ class AuthController extends Controller
                 'email' => ['Invalid credentials.'],
             ]);
         }
+        RateLimiter::clear($throttleKey);
 
         if ($user->disabled_at !== null) {
             ActivityLog::record('auth.login_failed', 'user', $user->id, [
@@ -47,11 +60,14 @@ class AuthController extends Controller
         ], $user->organization_id, $user->id);
 
         $token = $user->createToken($data['device_name'] ?? 'flutter-app')->plainTextToken;
+        $expirationMinutes = (int) config('sanctum.expiration');
 
         return [
             'access_token' => $token,
             'token_type' => 'Bearer',
-            'expires_at' => null,
+            'expires_at' => $expirationMinutes > 0
+                ? now()->addMinutes($expirationMinutes)->toIso8601String()
+                : null,
             'user' => $this->userPayload($user),
         ];
     }
@@ -65,6 +81,7 @@ class AuthController extends Controller
     {
         ActivityLog::record('auth.logout', 'user', $request->user()->id);
         $request->user()->currentAccessToken()?->delete();
+
         return ['message' => 'Signed out'];
     }
 
@@ -72,7 +89,7 @@ class AuthController extends Controller
     {
         $data = $request->validate([
             'current_password' => ['required', 'string'],
-            'password' => ['required', 'string', 'min:8', 'confirmed'],
+            'password' => ['required', 'string', Password::min(8)->letters()->numbers(), 'confirmed', 'different:current_password'],
         ]);
 
         $user = $request->user();

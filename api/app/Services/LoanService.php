@@ -5,8 +5,10 @@ namespace App\Services;
 use App\Models\ActivityLog;
 use App\Models\Loan;
 use App\Models\LoanSchedule;
+use App\Models\Payment;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Loan lifecycle: application → approval → schedule generation →
@@ -118,6 +120,8 @@ class LoanService
                 number_format((float) $loan->principal, 2),
             ),
             loanId: $loan->id,
+            branchId: $loan->branch_id === null ? null : (int) $loan->branch_id,
+            permission: 'loans.view',
         );
 
         return $loan;
@@ -126,13 +130,19 @@ class LoanService
     public function generateSchedule(
         Loan $loan,
         ?Carbon $scheduleStartDate = null,
+        bool $append = false,
     ): void {
-        $loan->schedules()->delete();
+        if (! $append) {
+            $loan->schedules()->delete();
+        }
         $plan = $this->repaymentSchedules->build(
             $loan,
             $scheduleStartDate
                 ?? Carbon::parse($loan->disbursed_at ?? now()->toDateString()),
         );
+        $installmentOffset = $append
+            ? (int) $loan->schedules()->max('installment_no')
+            : 0;
 
         $loan->update([
             'first_payment_date' => $plan['first_payment_date'],
@@ -142,7 +152,7 @@ class LoanService
         foreach ($plan['installments'] as $index => $installment) {
             LoanSchedule::create([
                 'loan_id' => $loan->id,
-                'installment_no' => $index + 1,
+                'installment_no' => $installmentOffset + $index + 1,
                 ...$installment,
             ]);
         }
@@ -152,40 +162,69 @@ class LoanService
      * Early settlement: a payment that clears the full outstanding
      * balance marks the loan settled and closes open installments.
      */
-    public function settle(Loan $loan, float $amount): Loan
-    {
-        abort_unless(in_array($loan->status, ['active', 'overdue']), 422, 'Only active loans can be settled.');
-
-        $loan = DB::transaction(function () use ($loan, $amount) {
-            $loan->update([
-                'outstanding_principal' => 0,
-                'outstanding_interest' => 0,
-                'outstanding_penalty' => 0,
-                'status' => 'settled',
-            ]);
-            $loan->schedules()
-                ->whereColumn('amount_paid', '<', 'amount_due')
-                ->update(['amount_paid' => DB::raw('amount_due'), 'status' => 'paid']);
-            ActivityLog::record('loan.settled', 'loan', $loan->id, ['amount' => $amount]);
-
+    public function settle(
+        Loan $loan,
+        float $amount,
+        string $method,
+        int $collectorId,
+        ?string $idempotencyKey = null,
+    ): Loan {
+        if ($idempotencyKey !== null && $this->settlementPaymentExists($loan, $idempotencyKey)) {
             return $loan->fresh(['borrower']);
+        }
+
+        $settledLoan = DB::transaction(function () use ($loan, $amount, $method, $collectorId, $idempotencyKey) {
+            $lockedLoan = Loan::query()
+                ->lockForUpdate()
+                ->findOrFail($loan->id);
+            if ($idempotencyKey !== null && $this->settlementPaymentExists($lockedLoan, $idempotencyKey)) {
+                return $lockedLoan->fresh(['borrower']);
+            }
+            abort_unless(
+                in_array($lockedLoan->status, ['active', 'overdue']),
+                422,
+                'Only active loans can be settled.',
+            );
+
+            $outstanding = round(
+                $lockedLoan->outstanding_principal
+                    + $lockedLoan->outstanding_interest
+                    + $lockedLoan->outstanding_penalty,
+                2,
+            );
+            if ($amount + 0.005 < $outstanding) {
+                throw ValidationException::withMessages([
+                    'amount' => ['Settlement payment must cover the full outstanding balance.'],
+                ]);
+            }
+
+            app(PaymentService::class)->post($lockedLoan, [
+                'amount' => $amount,
+                'method' => $method,
+                'idempotency_key' => $idempotencyKey,
+            ], $collectorId);
+
+            $freshLoan = $lockedLoan->fresh(['borrower']);
+            abort_unless(
+                $freshLoan->status === 'settled',
+                422,
+                'Settlement payment did not fully settle the loan.',
+            );
+            ActivityLog::record('loan.settled', 'loan', $freshLoan->id, ['amount' => $amount]);
+
+            return $freshLoan;
         });
 
-        app(OpsNotifier::class)->notifyOrg(
-            $loan->organization_id,
-            'loan_settled',
-            'Loan settled',
-            sprintf(
-                'Loan %s (%s) is fully settled.',
-                $loan->loan_no,
-                $loan->borrower
-                    ? trim("{$loan->borrower->first_name} {$loan->borrower->last_name}")
-                    : 'borrower',
-            ),
-            loanId: $loan->id,
-        );
+        return $settledLoan;
+    }
 
-        return $loan;
+    private function settlementPaymentExists(Loan $loan, string $idempotencyKey): bool
+    {
+        return Payment::withoutGlobalScopes()
+            ->where('organization_id', $loan->organization_id)
+            ->where('loan_id', $loan->id)
+            ->where('idempotency_key', $idempotencyKey)
+            ->exists();
     }
 
     /**
@@ -197,6 +236,11 @@ class LoanService
         abort_unless(in_array($loan->status, ['active', 'overdue']), 422, 'Only active loans can be restructured.');
 
         return DB::transaction(function () use ($loan, $termMonths, $rate, $reason) {
+            $loan = Loan::query()
+                ->lockForUpdate()
+                ->findOrFail($loan->id);
+            abort_unless(in_array($loan->status, ['active', 'overdue']), 422, 'Only active loans can be restructured.');
+
             $principal = (float) $loan->outstanding_principal;
             $interest = round(
                 $loan->interest_type === 'diminishing'
@@ -205,9 +249,49 @@ class LoanService
                 2,
             );
 
+            $restructuredAt = now();
             $loan->schedules()
                 ->whereColumn('amount_paid', '<', 'amount_due')
-                ->update(['status' => 'paid', 'amount_paid' => DB::raw('amount_due')]);
+                ->orderBy('installment_no')
+                ->lockForUpdate()
+                ->get()
+                ->each(function (LoanSchedule $schedule) use ($restructuredAt): void {
+                    $originalAmountDue = round((float) $schedule->amount_due, 2);
+                    $amountAlreadyPaid = min(
+                        $originalAmountDue,
+                        round((float) $schedule->amount_paid, 2),
+                    );
+                    $paidRatio = $originalAmountDue > 0
+                        ? $amountAlreadyPaid / $originalAmountDue
+                        : 0.0;
+                    $principalAlreadyPaid = round(
+                        (float) $schedule->principal_due * $paidRatio,
+                        2,
+                    );
+                    $interestAlreadyPaid = round(
+                        (float) $schedule->interest_due * $paidRatio,
+                        2,
+                    );
+                    // Keep principal + interest exactly equal to the amount
+                    // already applied while preserving the original demand in
+                    // the audit-only original_* columns.
+                    $interestAlreadyPaid = round(
+                        $interestAlreadyPaid
+                            + ($amountAlreadyPaid - $principalAlreadyPaid - $interestAlreadyPaid),
+                        2,
+                    );
+
+                    $schedule->update([
+                        'original_amount_due' => $originalAmountDue,
+                        'original_principal_due' => round((float) $schedule->principal_due, 2),
+                        'original_interest_due' => round((float) $schedule->interest_due, 2),
+                        'amount_due' => $amountAlreadyPaid,
+                        'principal_due' => max(0.0, $principalAlreadyPaid),
+                        'interest_due' => max(0.0, $interestAlreadyPaid),
+                        'status' => 'restructured',
+                        'restructured_at' => $restructuredAt,
+                    ]);
+                });
 
             $effectiveDate = now()->startOfDay();
             $frequency = $this->repaymentSchedules->normalizeFrequency(
@@ -238,7 +322,7 @@ class LoanService
                 'notes' => trim(($loan->notes ?? '')."\nRestructured: {$reason}"),
             ]);
 
-            $this->generateSchedule($loan, $effectiveDate);
+            $this->generateSchedule($loan, $effectiveDate, append: true);
             ActivityLog::record('loan.restructured', 'loan', $loan->id, [
                 'term_months' => $termMonths,
                 'rate' => $rate,

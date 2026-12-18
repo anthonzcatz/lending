@@ -3,10 +3,12 @@
 namespace App\Services;
 
 use App\Models\ActivityLog;
+use App\Models\BankAccount;
 use App\Models\Loan;
 use App\Models\Payment;
 use App\Models\PromiseToPay;
 use Carbon\Carbon;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -101,120 +103,175 @@ class PaymentService
      */
     public function post(Loan $loan, array $data, int $collectorId): Payment
     {
+        $idempotencyKey = $data['idempotency_key'] ?? null;
+        if ($idempotencyKey !== null) {
+            $existing = $this->idempotentPayment($loan, $idempotencyKey);
+            if ($existing !== null) {
+                return $existing;
+            }
+            $this->abortIfIdempotencyKeyBelongsToAnotherLoan($loan, $idempotencyKey);
+        }
+
         abort_unless(in_array($loan->status, ['active', 'overdue', 'written_off']), 422, 'Payments can only be posted to active, overdue, or written-off loans.');
 
-        $payment = DB::transaction(function () use ($loan, $data, $collectorId) {
-            $amount = (float) $data['amount'];
-            $loan = Loan::query()
-                ->whereKey($loan->id)
-                ->lockForUpdate()
-                ->firstOrFail();
-            abort_unless(in_array($loan->status, ['active', 'overdue', 'written_off']), 422, 'Payments can only be posted to active, overdue, or written-off loans.');
-            $allocation = $this->calculateAllocation(
-                $loan,
-                $amount,
-                $data['schedule_allocations'] ?? null,
-                lockSchedules: isset($data['schedule_allocations']),
-            );
-
-            $payment = Payment::create([
-                'organization_id' => $loan->organization_id,
-                'loan_id' => $loan->id,
-                'borrower_id' => $loan->borrower_id,
-                'branch_id' => $loan->branch_id,
-                'receipt_no' => $this->nextReceiptNo(),
-                'amount' => $amount,
-                'principal_paid' => $allocation['principal'],
-                'interest_paid' => $allocation['interest'],
-                'penalty_paid' => $allocation['penalty'],
-                'excess_amount' => $allocation['excess'],
-                'schedule_allocations' => $allocation['schedule_allocations'] ?? null,
-                'method' => $data['method'] ?? 'cash',
-                'status' => 'posted',
-                'paid_at' => $data['paid_at'] ?? now(),
-                'collected_by' => $collectorId,
-                'notes' => $data['notes'] ?? null,
-            ]);
-
-            $loan->update([
-                'outstanding_penalty' => max(0, round($loan->outstanding_penalty - $allocation['penalty'], 2)),
-                'outstanding_interest' => max(0, round($loan->outstanding_interest - $allocation['interest'], 2)),
-                'outstanding_principal' => max(0, round($loan->outstanding_principal - $allocation['principal'], 2)),
-            ]);
-
-            if (isset($allocation['schedule_allocations'])) {
-                $scheduleIds = array_column($allocation['schedule_allocations'], 'schedule_id');
-                $schedules = $loan->schedules()
-                    ->whereIn('id', $scheduleIds)
+        $created = false;
+        try {
+            $payment = DB::transaction(function () use ($loan, $data, $collectorId, $idempotencyKey, &$created) {
+                $amount = (float) $data['amount'];
+                $loan = Loan::query()
+                    ->whereKey($loan->id)
                     ->lockForUpdate()
-                    ->get()
-                    ->keyBy('id');
-
-                foreach ($allocation['schedule_allocations'] as $selected) {
-                    $schedule = $schedules->get($selected['schedule_id']);
-                    if ($schedule === null) {
-                        continue;
+                    ->firstOrFail();
+                abort_unless(in_array($loan->status, ['active', 'overdue', 'written_off']), 422, 'Payments can only be posted to active, overdue, or written-off loans.');
+                if ($idempotencyKey !== null) {
+                    $existing = $this->idempotentPayment($loan, $idempotencyKey);
+                    if ($existing !== null) {
+                        return $existing;
                     }
-
-                    $amountPaid = round($schedule->amount_paid + $selected['amount'], 2);
-                    $schedule->update([
-                        'amount_paid' => $amountPaid,
-                        'status' => $amountPaid >= $schedule->amount_due - 0.005
-                            ? 'paid'
-                            : 'partial',
-                    ]);
+                    $this->abortIfIdempotencyKeyBelongsToAnotherLoan($loan, $idempotencyKey);
                 }
-            } else {
-                // Apply unallocated payments to open installments oldest-first.
-                $toApply = $allocation['interest'] + $allocation['principal'];
-                foreach (
-                    $loan->schedules()
-                        ->whereColumn('amount_paid', '<', 'amount_due')
-                        ->orderBy('due_date')
+
+                $allocation = $this->calculateAllocation(
+                    $loan,
+                    $amount,
+                    $data['schedule_allocations'] ?? null,
+                    lockSchedules: isset($data['schedule_allocations']),
+                );
+
+                $payment = Payment::create([
+                    'organization_id' => $loan->organization_id,
+                    'loan_id' => $loan->id,
+                    'borrower_id' => $loan->borrower_id,
+                    'branch_id' => $loan->branch_id,
+                    'receipt_no' => app(DocumentNumberGenerator::class)
+                        ->receiptNumber((int) $loan->organization_id),
+                    'idempotency_key' => $idempotencyKey,
+                    'amount' => $amount,
+                    'principal_paid' => $allocation['principal'],
+                    'interest_paid' => $allocation['interest'],
+                    'penalty_paid' => $allocation['penalty'],
+                    'excess_amount' => $allocation['excess'],
+                    'schedule_allocations' => $allocation['schedule_allocations'] ?? null,
+                    'method' => $data['method'] ?? 'cash',
+                    'bank_account_id' => $data['bank_account_id'] ?? null,
+                    'status' => 'posted',
+                    'paid_at' => $data['paid_at'] ?? now(),
+                    'collected_by' => $collectorId,
+                    'notes' => $data['notes'] ?? null,
+                ]);
+                $created = true;
+
+                $loan->update([
+                    'outstanding_penalty' => max(0, round($loan->outstanding_penalty - $allocation['penalty'], 2)),
+                    'outstanding_interest' => max(0, round($loan->outstanding_interest - $allocation['interest'], 2)),
+                    'outstanding_principal' => max(0, round($loan->outstanding_principal - $allocation['principal'], 2)),
+                ]);
+
+                if (isset($allocation['schedule_allocations'])) {
+                    $scheduleIds = array_column($allocation['schedule_allocations'], 'schedule_id');
+                    $schedules = $loan->schedules()
+                        ->whereIn('id', $scheduleIds)
                         ->lockForUpdate()
-                        ->get() as $schedule
-                ) {
-                    if ($toApply <= 0) {
-                        break;
+                        ->get()
+                        ->keyBy('id');
+
+                    foreach ($allocation['schedule_allocations'] as $selected) {
+                        $schedule = $schedules->get($selected['schedule_id']);
+                        if ($schedule === null) {
+                            continue;
+                        }
+
+                        $amountPaid = round($schedule->amount_paid + $selected['amount'], 2);
+                        $schedule->update([
+                            'amount_paid' => $amountPaid,
+                            'status' => $amountPaid >= $schedule->amount_due - 0.005
+                                ? 'paid'
+                                : 'partial',
+                        ]);
                     }
-                    $due = $schedule->amount_due - $schedule->amount_paid;
-                    $applied = min($due, $toApply);
-                    $schedule->update([
-                        'amount_paid' => round($schedule->amount_paid + $applied, 2),
-                        'status' => $applied >= $due - 0.005 ? 'paid' : 'partial',
-                    ]);
-                    $toApply -= $applied;
+                } else {
+                    // Apply unallocated payments to open installments oldest-first,
+                    // and persist the exact result. Without this ledger a later
+                    // reversal would have to guess from the newest installment and
+                    // could undo a different receipt's allocation.
+                    $toApply = $allocation['interest'] + $allocation['principal'];
+                    $appliedScheduleAllocations = [];
+                    foreach (
+                        $loan->schedules()
+                            ->whereColumn('amount_paid', '<', 'amount_due')
+                            ->orderBy('due_date')
+                            ->lockForUpdate()
+                            ->get() as $schedule
+                    ) {
+                        if ($toApply <= 0) {
+                            break;
+                        }
+                        $due = round($schedule->amount_due - $schedule->amount_paid, 2);
+                        $applied = round(min($due, $toApply), 2);
+                        $schedule->update([
+                            'amount_paid' => round($schedule->amount_paid + $applied, 2),
+                            'status' => $applied >= $due - 0.005 ? 'paid' : 'partial',
+                        ]);
+                        if ($applied > 0.004) {
+                            $appliedScheduleAllocations[] = [
+                                'schedule_id' => (int) $schedule->id,
+                                'amount' => $applied,
+                            ];
+                        }
+                        $toApply = round($toApply - $applied, 2);
+                    }
+                    if ($appliedScheduleAllocations !== []) {
+                        $payment->update([
+                            'schedule_allocations' => $appliedScheduleAllocations,
+                        ]);
+                    }
                 }
+
+                $this->refreshDelinquencyStatus($loan);
+
+                $totalOutstanding = $loan->outstanding_principal
+                    + $loan->outstanding_interest
+                    + $loan->outstanding_penalty;
+                if ($totalOutstanding <= 0.005) {
+                    $loan->update(['status' => 'settled']);
+                    $totalOutstanding = 0;
+                }
+
+                $payment->update([
+                    'remaining_balance' => round(max(0, $totalOutstanding), 2),
+                ]);
+
+                app(AccountingPoster::class)->postPayment($payment, $loan->fresh(), $collectorId);
+
+                // A payment on or before the promised date keeps the promise.
+                $paidDate = Carbon::parse($payment->paid_at)->toDateString();
+                PromiseToPay::where('loan_id', $loan->id)
+                    ->where('status', 'open')
+                    ->whereDate('promised_date', '>=', $paidDate)
+                    ->update(['status' => 'kept', 'resolved_at' => now()]);
+
+                ActivityLog::record('payment.posted', 'payment', $payment->id, [
+                    'loan_id' => $loan->id,
+                    'amount' => $amount,
+                ], $payment->organization_id);
+
+                return $payment->fresh(['loan', 'borrower']);
+            });
+        } catch (QueryException $exception) {
+            if ($idempotencyKey !== null) {
+                $existing = $this->idempotentPayment($loan, $idempotencyKey);
+                if ($existing !== null) {
+                    return $existing;
+                }
+                $this->abortIfIdempotencyKeyBelongsToAnotherLoan($loan, $idempotencyKey);
             }
 
-            $totalOutstanding = $loan->outstanding_principal
-                + $loan->outstanding_interest
-                + $loan->outstanding_penalty;
-            if ($totalOutstanding <= 0.005) {
-                $loan->update(['status' => 'settled']);
-                $totalOutstanding = 0;
-            }
+            throw $exception;
+        }
 
-            $payment->update([
-                'remaining_balance' => round(max(0, $totalOutstanding), 2),
-            ]);
-
-            app(AccountingPoster::class)->postPayment($payment, $loan->fresh(), $collectorId);
-
-            // A payment on or before the promised date keeps the promise.
-            $paidDate = Carbon::parse($payment->paid_at)->toDateString();
-            PromiseToPay::where('loan_id', $loan->id)
-                ->where('status', 'open')
-                ->whereDate('promised_date', '>=', $paidDate)
-                ->update(['status' => 'kept', 'resolved_at' => now()]);
-
-            ActivityLog::record('payment.posted', 'payment', $payment->id, [
-                'loan_id' => $loan->id,
-                'amount' => $amount,
-            ], $payment->organization_id);
-
-            return $payment->fresh(['loan', 'borrower']);
-        });
+        if (! $created) {
+            return $payment;
+        }
 
         app(OpsNotifier::class)->notifyOrg(
             $payment->organization_id,
@@ -231,6 +288,8 @@ class PaymentService
             ),
             loanId: $payment->loan_id,
             paymentId: $payment->id,
+            branchId: $payment->branch_id === null ? null : (int) $payment->branch_id,
+            permission: 'payments.view',
         );
 
         if ($payment->loan?->status === 'settled') {
@@ -247,6 +306,8 @@ class PaymentService
                 ),
                 loanId: $payment->loan_id,
                 paymentId: $payment->id,
+                branchId: $payment->branch_id === null ? null : (int) $payment->branch_id,
+                permission: 'payments.view',
             );
         }
 
@@ -260,8 +321,23 @@ class PaymentService
     {
         abort_if($payment->status === 'reversed', 422, 'Payment is already reversed.');
 
-        $payment = DB::transaction(function () use ($payment, $reason) {
+        $payment = DB::transaction(function () use ($payment, $reason, $byUserId) {
+            $payment = Payment::query()
+                ->whereKey($payment->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+            abort_if($payment->status === 'reversed', 422, 'Payment is already reversed.');
+
             $loan = $payment->loan()->lockForUpdate()->firstOrFail();
+            $firstRestructuredAt = $loan->schedules()
+                ->whereNotNull('restructured_at')
+                ->min('restructured_at');
+            if (
+                $firstRestructuredAt !== null
+                && Carbon::parse($payment->paid_at)->lessThan(Carbon::parse($firstRestructuredAt))
+            ) {
+                abort(422, 'Payments made before a loan restructure cannot be reversed automatically because their balances were moved into the replacement schedule.');
+            }
 
             $loan->update([
                 'outstanding_penalty' => round($loan->outstanding_penalty + $payment->penalty_paid, 2),
@@ -322,13 +398,24 @@ class PaymentService
                 }
             }
 
+            $this->refreshDelinquencyStatus($loan);
+
+            if ($payment->reconciled_at !== null && $payment->bank_account_id !== null) {
+                BankAccount::withoutGlobalScopes()
+                    ->where('organization_id', $payment->organization_id)
+                    ->whereKey($payment->bank_account_id)
+                    ->lockForUpdate()
+                    ->firstOrFail()
+                    ->decrement('balance', $payment->amount);
+            }
+
             $payment->update([
                 'status' => 'reversed',
                 'reversal_reason' => $reason,
                 'reversed_at' => now(),
             ]);
 
-            app(AccountingPoster::class)->postPaymentReversal($payment, $reason, null);
+            app(AccountingPoster::class)->postPaymentReversal($payment, $reason, $byUserId);
 
             ActivityLog::record('payment.reversed', 'payment', $payment->id, [
                 'reason' => $reason,
@@ -349,19 +436,51 @@ class PaymentService
             ),
             loanId: $payment->loan_id,
             paymentId: $payment->id,
+            branchId: $payment->branch_id === null ? null : (int) $payment->branch_id,
+            permission: 'payments.view',
         );
 
         return $payment;
     }
 
-    private function nextReceiptNo(): string
+    private function refreshDelinquencyStatus(Loan $loan): void
     {
-        $year = now()->format('Y');
-        $seq = Payment::withoutGlobalScopes()
-            ->whereYear('created_at', now()->year)
-            ->count() + 1;
+        if (! in_array($loan->status, ['active', 'overdue'], true)) {
+            return;
+        }
 
-        return sprintf('RCPT-%s-%06d', $year, $seq);
+        $hasOverdueInstallment = $loan->schedules()
+            ->whereColumn('amount_paid', '<', 'amount_due')
+            ->whereDate('due_date', '<', now()->toDateString())
+            ->exists();
+        $status = $hasOverdueInstallment ? 'overdue' : 'active';
+        if ($loan->status !== $status) {
+            $loan->update(['status' => $status]);
+        }
+    }
+
+    private function idempotentPayment(Loan $loan, string $key): ?Payment
+    {
+        return Payment::withoutGlobalScopes()
+            ->where('organization_id', $loan->organization_id)
+            ->where('loan_id', $loan->id)
+            ->where('idempotency_key', $key)
+            ->first()?->load(['loan', 'borrower']);
+    }
+
+    private function abortIfIdempotencyKeyBelongsToAnotherLoan(Loan $loan, string $key): void
+    {
+        $existsElsewhere = Payment::withoutGlobalScopes()
+            ->where('organization_id', $loan->organization_id)
+            ->where('idempotency_key', $key)
+            ->where('loan_id', '!=', $loan->id)
+            ->exists();
+
+        if ($existsElsewhere) {
+            throw ValidationException::withMessages([
+                'idempotency_key' => ['This idempotency key was already used for a different loan.'],
+            ]);
+        }
     }
 
     /**

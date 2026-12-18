@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\BorrowerDocument;
+use App\Models\Branch;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -83,6 +84,40 @@ class BorrowerDocumentTest extends TestCase
         Sanctum::actingAs($this->makeUser($otherOrganization));
 
         $this->get("/api/v1/documents/{$document->id}/download")
-            ->assertForbidden();
+            ->assertNotFound();
+    }
+
+    public function test_document_download_is_scoped_to_the_users_branch(): void
+    {
+        Storage::fake('local');
+        $organization = $this->makeOrganization();
+        $branchA = Branch::withoutGlobalScopes()->create([
+            'organization_id' => $organization->id,
+            'name' => 'Branch A',
+            'is_main' => true,
+        ]);
+        $branchB = Branch::withoutGlobalScopes()->create([
+            'organization_id' => $organization->id,
+            'name' => 'Branch B',
+            'is_main' => false,
+        ]);
+        $borrower = $this->makeBorrower($organization);
+        $borrower->update(['branch_id' => $branchA->id]);
+        $path = "org/{$organization->id}/borrowers/{$borrower->id}/identity.pdf";
+        Storage::disk('local')->put($path, 'private test document');
+        $document = BorrowerDocument::create([
+            'borrower_id' => $borrower->id,
+            'name' => 'identity.pdf',
+            'type' => 'valid_id',
+            'path' => $path,
+            'size_bytes' => 21,
+        ]);
+
+        $collector = $this->makeUser($organization, 'collector');
+        $collector->update(['branch_id' => $branchB->id]);
+        Sanctum::actingAs($collector);
+
+        $this->get("/api/v1/documents/{$document->id}/download")
+            ->assertNotFound();
     }
 }

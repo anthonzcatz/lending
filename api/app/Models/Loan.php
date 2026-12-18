@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToBranch;
 use App\Models\Concerns\BelongsToOrganization;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -9,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Loan extends Model
 {
-    use BelongsToOrganization;
+    use BelongsToBranch, BelongsToOrganization;
 
     protected $fillable = [
         'organization_id', 'branch_id', 'borrower_id', 'loan_product_id',
@@ -98,7 +99,7 @@ class Loan extends Model
     {
         $next = $this->nextDueSchedule();
 
-        return $next ? (string) $next->due_date : null;
+        return $next?->due_date?->toDateString();
     }
 
     public function getNextDueAmountAttribute(): float

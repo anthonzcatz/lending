@@ -7,6 +7,8 @@ use App\Models\Loan;
 use App\Models\Payment;
 use App\Services\PaymentService;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class PaymentController extends Controller
 {
@@ -38,7 +40,7 @@ class PaymentController extends Controller
         }
 
         return $query->latest('paid_at')
-            ->paginate((int) $request->integer('per_page', 20));
+            ->paginate($this->perPage($request, 20));
     }
 
     public function show(Request $request, Payment $payment)
@@ -53,11 +55,16 @@ class PaymentController extends Controller
         $this->authorizePermission($request, 'payments.view');
 
         $data = $request->validate([
-            'loan_id' => ['required', 'exists:loans,id'],
-            'amount' => ['required', 'numeric', 'min:0.01'],
+            'loan_id' => [
+                'required',
+                Rule::exists('loans', 'id')->where(
+                    fn ($query) => $query->where('organization_id', $request->user()->organization_id),
+                ),
+            ],
+            'amount' => ['required', 'numeric', 'decimal:0,2', 'min:0.01'],
             'schedule_allocations' => ['sometimes', 'array', 'min:1'],
             'schedule_allocations.*.schedule_id' => ['required', 'integer', 'distinct'],
-            'schedule_allocations.*.amount' => ['required', 'numeric', 'min:0.01'],
+            'schedule_allocations.*.amount' => ['required', 'numeric', 'decimal:0,2', 'min:0.01'],
         ]);
 
         $loan = Loan::findOrFail($data['loan_id']);
@@ -74,15 +81,36 @@ class PaymentController extends Controller
         $this->authorizePermission($request, 'payments.record');
 
         $data = $request->validate([
-            'loan_id' => ['required', 'exists:loans,id'],
-            'amount' => ['required', 'numeric', 'min:0.01'],
+            'loan_id' => [
+                'required',
+                Rule::exists('loans', 'id')->where(
+                    fn ($query) => $query->where('organization_id', $request->user()->organization_id),
+                ),
+            ],
+            'amount' => ['required', 'numeric', 'decimal:0,2', 'min:0.01'],
+            'idempotency_key' => ['nullable', 'string', 'max:100'],
             'method' => ['nullable', 'in:cash,gcash,bank_transfer,qrph,check'],
-            'paid_at' => ['nullable', 'date'],
+            'bank_account_id' => [
+                'nullable',
+                Rule::exists('bank_accounts', 'id')->where(
+                    fn ($query) => $query->where('organization_id', $request->user()->organization_id),
+                ),
+            ],
+            'paid_at' => ['nullable', 'date', 'before_or_equal:today'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'schedule_allocations' => ['sometimes', 'array', 'min:1'],
             'schedule_allocations.*.schedule_id' => ['required', 'integer', 'distinct'],
-            'schedule_allocations.*.amount' => ['required', 'numeric', 'min:0.01'],
+            'schedule_allocations.*.amount' => ['required', 'numeric', 'decimal:0,2', 'min:0.01'],
         ]);
+
+        if (
+            isset($data['bank_account_id'])
+            && ($data['method'] ?? 'cash') !== 'bank_transfer'
+        ) {
+            throw ValidationException::withMessages([
+                'bank_account_id' => ['A bank account can only be attached to a bank transfer payment.'],
+            ]);
+        }
 
         $loan = Loan::findOrFail($data['loan_id']);
         $payment = $this->payments->post($loan, $data, auth()->id());
