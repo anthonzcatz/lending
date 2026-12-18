@@ -136,7 +136,7 @@ class _SecuritySettingsPageState extends ConsumerState<SecuritySettingsPage> {
                   controller: _current,
                   obscureText: true,
                   prefixIcon: Icons.lock_outline,
-                  validator: Validators.password,
+                  validator: Validators.loginPassword,
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 AppTextField(
